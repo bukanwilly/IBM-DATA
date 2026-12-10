@@ -1,0 +1,21 @@
+date,region,product_category,product_name,salesperson,transactions,quantity_sold,revenue,discount_pct,customer_segment,sales_channel,payment_method
+2024-01-05,North,Electronics,Laptop Pro X,Alice,12,12,18000000,5,Enterprise,Online,Transfer Bank
+2024-01-08,South,Electronics,Smartphone Z,Bob,25,25,12500000,8,SMB,Retail,Kartu Kredit
+2024-01-10,East,Furniture,Executive Desk,Carol,8,8,6400000,3,Enterprise,Offline,Transfer Bank
+2024-01-15,West,Electronics,Tablet Ultra,Dave,15,15,7500000,10,Consumer,Online,e-Wallet
+2024-01-18,North,Apparel,Corporate Jacket,Alice,30,60,9000000,12,Enterprise,Retail,Kartu Kredit
+2024-01-22,South,Furniture,Office Chair,Bob,20,40,8000000,5,SMB,Offline,Transfer Bank
+2024-01-25,East,Electronics,Laptop Pro X,Carol,10,10,15000000,5,Enterprise,Online,Transfer Bank
+2024-01-28,West,Apparel,Business Suit,Dave,18,18,5400000,7,Consumer,Retail,e-Wallet
+2024-02-03,North,Electronics,Smartphone Z,Alice,22,22,11000000,8,SMB,Online,e-Wallet
+2024-02-07,South,Apparel,Corporate Jacket,Bob,28,56,8400000,12,Enterprise,Retail,Kartu Kredit
+2024-02-12,East,Electronics,Wireless Headset,Carol,35,35,10500000,15,Consumer,Online,e-Wallet
+2024-02-15,West,Furniture,Executive Desk,Dave,6,6,4800000,3,Enterprise,Offline,Transfer Bank
+2024-02-19,North,Electronics,Laptop Pro X,Alice,14,14,21000000,5,Enterprise,Online,Transfer Bank
+2024-02-22,South,Electronics,Tablet Ultra,Bob,20,20,10000000,10,SMB,Online,e-Wallet
+2024-03-04,East,Apparel,Business Suit,Carol,25,25,7500000,7,Consumer,Retail,Kartu Kredit
+2024-03-08,West,Electronics,Smartphone Z,Dave,30,30,15000000,8,SMB,Online,e-Wallet
+2024-03-12,North,Furniture,Office Chair,Alice,15,30,6000000,5,Enterprise,Offline,Transfer Bank
+2024-03-18,South,Electronics,Laptop Pro X,Bob,11,11,16500000,5,Enterprise,Online,Transfer Bank
+2024-03-22,East,Electronics,Wireless Headset,Carol,40,40,12000000,15,Consumer,Online,e-Wallet
+2024-03-28,West,Apparel,Corporate Jacket,Dave,22,44,6600000,12,SMB,Retail,Kartu Kredit

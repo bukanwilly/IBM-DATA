@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SalesPulse BI — Unit Test Runner</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, "Segoe UI", system-ui, sans-serif; font-size: 14px; background: #f0f2f5; color: #1f2328; line-height: 1.6; }
+    header { background: #0f172a; color: #f8fafc; padding: 16px 24px; display: flex; align-items: center; gap: 12px; }
+    header h1 { font-size: 18px; font-weight: 700; }
+    header span { font-size: 12px; color: #64748b; }
+    main { max-width: 900px; margin: 0 auto; padding: 24px 20px; }
+    #summary {
+      display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px;
+      background: #fff; border-radius: 10px; padding: 16px 20px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.08);
+    }
+    .stat { display: flex; flex-direction: column; gap: 2px; min-width: 90px; }
+    .stat-num { font-size: 28px; font-weight: 700; line-height: 1.1; }
+    .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: #64748b; }
+    .pass-num  { color: #16a34a; }
+    .fail-num  { color: #dc2626; }
+    .total-num { color: #2563eb; }
+    #progress-bar-wrap { height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; margin-bottom: 20px; }
+    #progress-bar { height: 100%; width: 0%; background: #16a34a; transition: width .3s; border-radius: 3px; }
+    #progress-bar.has-fail { background: #dc2626; }
+    .suite-block {
+      background: #fff; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.08);
+      margin-bottom: 12px; overflow: hidden;
+    }
+    .suite-header {
+      padding: 12px 16px; font-weight: 700; font-size: 13px;
+      display: flex; align-items: center; gap: 8px;
+      border-bottom: 1px solid #e5e7eb; background: #f8fafc;
+    }
+    .suite-badge { font-size: 10px; padding: 2px 8px; border-radius: 20px; font-weight: 700; }
+    .badge-pass { background: #dcfce7; color: #15803d; }
+    .badge-fail { background: #fee2e2; color: #991b1b; }
+    .test-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 16px; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+    .test-row:last-child { border-bottom: none; }
+    .test-icon { font-size: 14px; flex-shrink: 0; margin-top: 1px; }
+    .test-name { flex: 1; }
+    .test-err  { color: #dc2626; font-size: 12px; font-family: monospace; margin-top: 3px; background: #fee2e2; padding: 4px 8px; border-radius: 4px; }
+    #verdict {
+      text-align: center; font-size: 20px; font-weight: 700;
+      padding: 20px; border-radius: 10px; margin-top: 20px;
+    }
+    .verdict-pass { background: #dcfce7; color: #15803d; }
+    .verdict-fail { background: #fee2e2; color: #991b1b; }
+    .run-again { display: inline-block; margin-top: 12px; padding: 8px 20px; background: #2563eb; color: #fff; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; }
+    .run-again:hover { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>&#9635; SalesPulse BI — Unit Test Runner</h1>
+  <span id="hdr-status">Loading…</span>
+</header>
+
+<main>
+  <div id="summary">
+    <div class="stat"><span class="stat-num total-num" id="s-total">—</span><span class="stat-label">Total</span></div>
+    <div class="stat"><span class="stat-num pass-num"  id="s-pass">—</span> <span class="stat-label">Passed</span></div>
+    <div class="stat"><span class="stat-num fail-num"  id="s-fail">—</span> <span class="stat-label">Failed</span></div>
+    <div class="stat"><span class="stat-num" id="s-time" style="color:#64748b;">—</span><span class="stat-label">Duration</span></div>
+  </div>
+  <div id="progress-bar-wrap"><div id="progress-bar"></div></div>
+  <div id="results"></div>
+  <div id="verdict"></div>
+</main>
+
+<script src="unit.test.js"></script>
+<script>
+(function() {
+  const start = performance.now();
+  const results = window.__testResults || [];
+  const total = results.length;
+  const passed = results.filter(r => r.ok).length;
+  const failed = total - passed;
+  const elapsed = ((performance.now() - start) / 1000).toFixed(3);
+
+  document.getElementById("s-total").textContent = total;
+  document.getElementById("s-pass").textContent  = passed;
+  document.getElementById("s-fail").textContent  = failed;
+  document.getElementById("s-time").textContent  = elapsed + "s";
+
+  const bar = document.getElementById("progress-bar");
+  bar.style.width = (total > 0 ? passed / total * 100 : 0) + "%";
+  if (failed > 0) bar.classList.add("has-fail");
+
+  document.getElementById("hdr-status").textContent =
+    failed === 0 ? `✔ ALL ${total} TESTS PASSED` : `✖ ${failed} of ${total} FAILED`;
+
+  // Group by suite
+  const suites = {};
+  results.forEach(r => {
+    (suites[r.suite] = suites[r.suite] || []).push(r);
+  });
+
+  const container = document.getElementById("results");
+  for (const [suite, tests] of Object.entries(suites)) {
+    const anyFail = tests.some(t => !t.ok);
+    const block = document.createElement("div");
+    block.className = "suite-block";
+    block.innerHTML = `
+      <div class="suite-header">
+        <span>${escHTML(suite)}</span>
+        <span class="suite-badge ${anyFail?"badge-fail":"badge-pass"}">
+          ${tests.filter(t=>t.ok).length}/${tests.length} passed
+        </span>
+      </div>
+      ${tests.map(t => `
+        <div class="test-row">
+          <span class="test-icon">${t.ok ? "✅" : "❌"}</span>
+          <div class="test-name">
+            ${escHTML(t.desc)}
+            ${!t.ok ? `<div class="test-err">${escHTML(t.err||"")}</div>` : ""}
+          </div>
+        </div>`).join("")}
+    `;
+    container.appendChild(block);
+  }
+
+  const verdict = document.getElementById("verdict");
+  if (failed === 0) {
+    verdict.className = "verdict-pass";
+    verdict.innerHTML = `✅ All ${total} tests passed in ${elapsed}s<br/><button class="run-again" onclick="location.reload()">Run Again</button>`;
+  } else {
+    verdict.className = "verdict-fail";
+    verdict.innerHTML = `❌ ${failed} test(s) failed — see details above<br/><button class="run-again" onclick="location.reload()">Run Again</button>`;
+  }
+
+  // Console output for CI / DevTools
+  console.group("SalesPulse BI — Test Results");
+  results.forEach(r => {
+    if (r.ok) console.log(`  ✅ [${r.suite}] ${r.desc}`);
+    else      console.error(`  ❌ [${r.suite}] ${r.desc} — ${r.err}`);
+  });
+  console.log(`${failed === 0 ? "✅ ALL PASS" : "❌ FAILURES:"} ${passed}/${total} in ${elapsed}s`);
+  console.groupEnd();
+
+  function escHTML(s) {
+    return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+})();
+</script>
+</body>
+</html>
