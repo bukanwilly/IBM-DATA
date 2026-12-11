@@ -1,0 +1,61 @@
+name: Generate SalesPulse BI Delivery Report
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "sales-dashboard/**"
+      - ".github/workflows/delivery-report.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: delivery-report
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Test and update delivery report
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: sales-dashboard/package-lock.json
+
+      - name: Install dependencies
+        working-directory: sales-dashboard
+        run: npm ci
+
+      - name: Test
+        working-directory: sales-dashboard
+        run: npm test
+
+      - name: Lint
+        working-directory: sales-dashboard
+        run: npm run lint
+
+      - name: Syntax check
+        working-directory: sales-dashboard
+        run: npm run check:syntax
+
+      - name: Generate report
+        working-directory: sales-dashboard
+        run: node scripts/generateDeliveryReport.js
+
+      - name: Commit generated report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add salespulse-bi-master-final-delivery-report.html .bob/artifacts/salespulse-bi-master-final-delivery-report.html
+          git diff --cached --quiet || git commit -m "docs: update SalesPulse BI delivery report"
+          git push
