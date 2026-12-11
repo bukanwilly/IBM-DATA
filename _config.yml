@@ -1,0 +1,5 @@
+# Keep dependency package documentation out of GitHub Pages' Jekyll source scan.
+# node_modules is currently tracked in this repository and contains Liquid-like
+# text that Jekyll interprets as template syntax.
+exclude:
+  - sales-dashboard/node_modules
