@@ -375,6 +375,39 @@ body {
 
 .preview-section, .mapping-section { display: flex; flex-direction: column; }
 
+.analysis-setup {
+  padding: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.analysis-setup-intro { margin: -2px 0 12px; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.analysis-mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; border: 0; margin: 0; padding: 0; }
+.analysis-mode-card {
+  display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 12px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-page); cursor: pointer;
+}
+.analysis-mode-card:has(input:checked) { border-color: var(--c-blue); box-shadow: 0 0 0 1px var(--c-blue); }
+.analysis-mode-card input { margin: 2px 0 0; accent-color: var(--c-blue); }
+.analysis-mode-card span { display: flex; flex-direction: column; gap: 3px; }
+.analysis-mode-card strong { color: var(--text-1); font-size: 12px; }
+.analysis-mode-card small { color: var(--text-2); font-size: 11px; line-height: 1.5; }
+.analysis-guided-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.analysis-guided-fields[hidden] { display: none; }
+.analysis-guided-fields label { display: flex; flex-direction: column; gap: 5px; color: var(--text-2); font-size: 11px; font-weight: 600; }
+.analysis-select { min-width: 0; width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text-1); font: inherit; }
+.analysis-setup-preview { margin-top: 12px; padding: 10px 12px; border-radius: 7px; background: var(--bg-page); color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.analysis-setup-preview strong { color: var(--text-1); }
+.analysis-setup-preview ul { margin: 5px 0 0; padding-left: 19px; }
+.analysis-setup-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.analysis-setup-result { color: var(--c-green); font-size: 12px; }
+.analysis-setup-result[hidden] { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (max-width: 600px) {
+  .analysis-mode-options, .analysis-guided-fields { grid-template-columns: 1fr; }
+  .analysis-setup { padding: 12px; }
+}
+
 .mapping-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

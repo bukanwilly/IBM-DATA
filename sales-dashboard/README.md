@@ -18,6 +18,12 @@ Structural checks cover empty datasets, missing/empty/duplicate headers, invalid
 
 The current implementation holds one active table per import. Grain detection, joins, profiling, and non-Sales dashboards are future work; row count is not treated as transaction count.
 
+## Phase 2 — Analysis Setup
+
+The mapping step offers **Automatic** and **Guided** setup for Sales, Marketing, and Content datasets. Automatic mode recommends a domain, numeric measure, date field, breakdown, and candidate KPIs from the universal schema. Guided mode lets the user choose the domain and available fields. The app reports low-confidence or unavailable choices instead of inventing fields or values.
+
+Saving a setup stores only its selections in the active browser session and binds them to the current dataset ID. It does not upload data or create a domain dashboard. Sales continues through the existing Sales pipeline and Revenue mapping. Marketing and Content setup is retained for the Dynamic Analytics Engine in Phase 3; their dashboards are not implemented yet.
+
 ---
 
 ## ✨ Feature Matrix
@@ -26,6 +32,7 @@ The current implementation holds one active table per import. Grain detection, j
 |-------|---------|
 | **Upload** | Drag-drop or browse · CSV (PapaParse) · Excel .xlsx/.xls (SheetJS) · 50 MB limit |
 | **Schema** | Auto-detects 16 column roles (EN + ID synonyms) · User-correctable mapping UI |
+| **Phase 2 — Analysis Setup** | Guided and Automatic domain and field setup for Sales, Marketing, and Content |
 | **Validation** | Outlier flagging (±3σ revenue) · Duplicate detection · Discount scale auto-detect (0–1 vs 0–100) |
 | **KPIs** | Revenue · AOV · Transactions · Qty Sold · Avg Discount · H1→H2 Growth · Profit |
 

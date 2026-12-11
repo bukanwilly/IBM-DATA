@@ -39,6 +39,9 @@
 const UniversalTableModel = typeof module !== "undefined" && module.exports
   ? require("./scripts/universalTableModel")
   : (typeof window !== "undefined" ? window.SalesPulseUniversalTableModel : null);
+const AnalysisSetup = typeof module !== "undefined" && module.exports
+  ? require("./scripts/analysisSetup")
+  : (typeof window !== "undefined" ? window.SalesPulseAnalysisSetup : null);
 
 /* ════════════════════════════════════════════════════════════════
    COLUMN SYNONYM MAP
@@ -107,6 +110,10 @@ let state = {
   rawRows:    [],       // raw parsed rows (array of objects)
   universalTable: null,
   universalValidation: { valid: false, errors: [], warnings: [] },
+  analysisMode: "automatic",
+  analysisDraft: { domain: null, metricColumn: "", dateColumn: "", breakdownColumn: "", initialized: false },
+  analysisProposal: null,
+  analysisSetup: null,
   mapping:    {},       // role → column name (user-confirmed)
   rawData:    [],       // normalised, validated rows
   filtered:   [],       // active filtered slice (single source of truth)
@@ -333,6 +340,15 @@ function setParsedDataset({ headers, rows, fileName, fileSize = 0, sheets = [], 
   }) : { model: null, validation: { valid: false, errors: [{ code: "MODEL_UNAVAILABLE", message: "Universal table model failed to load." }], warnings: [] } };
   state.universalTable = universalResult.model;
   state.universalValidation = universalResult.validation;
+  state.analysisMode = "automatic";
+  state.analysisDraft = { domain: null, metricColumn: "", dateColumn: "", breakdownColumn: "", initialized: false };
+  state.analysisProposal = null;
+  state.analysisSetup = null;
+  if (typeof document !== "undefined") {
+    document.querySelectorAll('input[name="analysis-mode"]').forEach(input => { input.checked = input.value === "automatic"; });
+    const setupResult = document.getElementById("analysis-setup-result");
+    if (setupResult) { setupResult.textContent = ""; setupResult.hidden = true; }
+  }
   state.rawData = [];
   state.filtered = [];
   state.mapping = {};
@@ -622,6 +638,7 @@ function goToMapping() {
   renderMappingGrid(confidence);
   renderValidationWarnings();
   renderMappingSummary();
+  renderAnalysisSetup();
   showScreen("mapping-screen");
 }
 
@@ -747,6 +764,69 @@ function renderMappingSummary() {
 
   const dataStatus = state.mapping.revenue ? "rows ready for Sales analytics" : "rows accepted in the universal table";
   el.innerHTML = `<strong>${mapped}</strong> of ${Object.keys(SYNONYMS).length} Sales columns mapped · <strong>${state.universalTable?.rowCount ?? state.rawRows.length}</strong> ${dataStatus}`;
+}
+
+function renderAnalysisSetup() {
+  const root = document.getElementById("analysis-setup");
+  const preview = document.getElementById("analysis-setup-preview");
+  const guidedFields = document.getElementById("analysis-guided-fields");
+  const saveButton = document.getElementById("btn-save-analysis-setup");
+  const result = document.getElementById("analysis-setup-result");
+  if (!root || !preview || !guidedFields || !saveButton || !AnalysisSetup || !state.universalTable) return;
+
+  const detected = AnalysisSetup.detectDomain(state.universalTable);
+  const mode = document.querySelector('input[name="analysis-mode"]:checked')?.value === "guided" ? "guided" : state.analysisMode;
+  state.analysisMode = mode;
+  if (mode === "guided" && !AnalysisSetup.DOMAIN_NAMES.includes(state.analysisDraft.domain)) {
+    state.analysisDraft.domain = AnalysisSetup.DOMAIN_NAMES.includes(detected.domain) ? detected.domain : "sales";
+  }
+  const domain = mode === "guided" ? state.analysisDraft.domain : detected.domain;
+  const profile = AnalysisSetup.suggestProfile(state.universalTable, domain);
+  if (!state.analysisDraft.initialized) {
+    state.analysisDraft.metricColumn = profile.suggestedMetric;
+    state.analysisDraft.dateColumn = profile.suggestedDate;
+    state.analysisDraft.breakdownColumn = profile.suggestedDimension;
+    state.analysisDraft.initialized = true;
+  }
+
+  const makeOptions = (items, selected, placeholder) => [`<option value="">${esc(placeholder)}</option>`, ...items.map(item => {
+    const value = typeof item === "string" ? item : item.name;
+    const label = typeof item === "string" ? item : `${item.label} · ${item.name}`;
+    return `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`;
+  })].join("");
+  const domainSelect = document.getElementById("analysis-domain");
+  const metricSelect = document.getElementById("analysis-metric");
+  const dateSelect = document.getElementById("analysis-date");
+  const breakdownSelect = document.getElementById("analysis-breakdown");
+  if (domainSelect) domainSelect.value = state.analysisDraft.domain || domain;
+  if (metricSelect) metricSelect.innerHTML = makeOptions(profile.metrics, state.analysisDraft.metricColumn, "Select a numeric measure");
+  if (dateSelect) dateSelect.innerHTML = makeOptions(profile.dates, state.analysisDraft.dateColumn, "No date field");
+  if (breakdownSelect) breakdownSelect.innerHTML = makeOptions(profile.dimensions, state.analysisDraft.breakdownColumn, "No breakdown");
+  guidedFields.hidden = mode !== "guided";
+
+  const proposal = mode === "guided"
+    ? AnalysisSetup.createAnalysisSetup(state.universalTable, { mode, domain, ...state.analysisDraft })
+    : AnalysisSetup.createAnalysisSetup(state.universalTable, { mode: "automatic" });
+  state.analysisProposal = proposal;
+  const confidence = mode === "automatic" ? ` · ${proposal.confidence} confidence` : " · guided by you";
+  const metrics = proposal.metricColumn ? `<strong>${esc(proposal.metricColumn)}</strong>` : "No numeric measure detected";
+  const date = proposal.dateColumn ? esc(proposal.dateColumn) : "none";
+  const breakdown = proposal.breakdownColumn ? esc(proposal.breakdownColumn) : "none";
+  const kpis = proposal.suggestedKpis.length ? `<ul>${proposal.suggestedKpis.map(kpi => `<li>${esc(kpi)}</li>`).join("")}</ul>` : "";
+  const issue = proposal.errors.length ? `<p>${proposal.errors.map(error => esc(error.message)).join(" ")}</p>` : "";
+  const noDomain = proposal.domain === "general" ? " No supported domain signal was found; Guided mode lets you choose one." : "";
+  preview.innerHTML = `<strong>${mode === "automatic" ? "Recommended setup" : "Your guided setup"}: ${esc(proposal.domainLabel)}${confidence}</strong><br>Primary measure: ${metrics} · Date: ${date} · Breakdown: ${breakdown}${noDomain}${issue}<div>Candidate KPIs:${kpis}</div>${proposal.domain !== "sales" ? "<p>Saving this setup preserves the selected fields; domain-specific dashboards are part of Phase 3.</p>" : ""}`;
+  saveButton.disabled = !proposal.valid;
+  saveButton.title = proposal.valid ? "Save these analysis settings for the active dataset." : proposal.errors[0]?.message || "Select valid analysis fields.";
+  if (result && !state.analysisSetup) result.hidden = true;
+}
+
+function saveAnalysisSetup() {
+  const result = document.getElementById("analysis-setup-result");
+  if (!state.analysisProposal?.valid || !result) return;
+  state.analysisSetup = { ...state.analysisProposal, suggestedKpis: [...state.analysisProposal.suggestedKpis] };
+  result.textContent = `Setup saved for ${state.analysisSetup.domainLabel}. It applies to this active dataset only.`;
+  result.hidden = false;
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -911,6 +991,9 @@ function buildPipeline() {
    GENERATE DASHBOARD
    ════════════════════════════════════════════════════════════════ */
 function generateDashboard() {
+  if (!state.analysisSetup && state.analysisProposal?.valid) {
+    state.analysisSetup = { ...state.analysisProposal, suggestedKpis: [...state.analysisProposal.suggestedKpis] };
+  }
   buildPipeline();
   if (!state.rawData.length) {
     alert("No valid rows found. Check column mapping and data format.");
@@ -1851,6 +1934,7 @@ function clearUploadError() {
 function clearData() {
   state = { rawHeaders:[], rawRows:[], universalTable:null, universalValidation:{ valid:false, errors:[], warnings:[] }, mapping:{}, rawData:[], filtered:[],
     dqReport:{}, fileName:"", fileSize:0, sheets:[], activeSheet:"",
+    analysisMode:"automatic", analysisDraft:{ domain:null, metricColumn:"", dateColumn:"", breakdownColumn:"", initialized:false }, analysisProposal:null, analysisSetup:null,
     activeDataSource:null,
     tableSort:{col:null,asc:true}, tableSearch:"", trendGran:"month" };
   Object.keys(charts).forEach(id => { charts[id].destroy(); delete charts[id]; });
@@ -1872,6 +1956,9 @@ function clearData() {
   if (fileInput) fileInput.value = "";
   const granularity = document.getElementById("trend-gran");
   if (granularity) granularity.value = "month";
+  document.querySelectorAll('input[name="analysis-mode"]').forEach(input => { input.checked = input.value === "automatic"; });
+  const analysisResult = document.getElementById("analysis-setup-result");
+  if (analysisResult) { analysisResult.textContent = ""; analysisResult.hidden = true; }
   ["basket-unavail", "cohort-unavail"].forEach(id => {
     const element = document.getElementById(id);
     if (element) element.style.display = "none";
@@ -2502,7 +2589,7 @@ function renderAll(persistFilters = false) {
    BOOT — EVENT LISTENERS
    ════════════════════════════════════════════════════════════════ */
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { state, buildPipeline, calculateTransactionMetrics, setParsedDataset, UniversalTableModel };
+  module.exports = { state, buildPipeline, calculateTransactionMetrics, setParsedDataset, UniversalTableModel, AnalysisSetup };
 }
 
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", () => {
@@ -2515,6 +2602,22 @@ if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded
   // Mapping → generate
   const btnGen = document.getElementById("btn-generate");
   if (btnGen) btnGen.addEventListener("click", generateDashboard);
+
+  const analysisSetup = document.getElementById("analysis-setup");
+  analysisSetup?.addEventListener("change", event => {
+    const target = event.target;
+    if (target.matches('input[name="analysis-mode"]')) state.analysisMode = target.value;
+    if (target.id === "analysis-domain") state.analysisDraft = { domain: target.value, metricColumn: "", dateColumn: "", breakdownColumn: "", initialized: false };
+    if (target.id === "analysis-metric") state.analysisDraft.metricColumn = target.value;
+    if (target.id === "analysis-date") state.analysisDraft.dateColumn = target.value;
+    if (target.id === "analysis-breakdown") state.analysisDraft.breakdownColumn = target.value;
+    if (["analysis-metric", "analysis-date", "analysis-breakdown"].includes(target.id)) state.analysisDraft.initialized = true;
+    state.analysisSetup = null;
+    const savedResult = document.getElementById("analysis-setup-result");
+    if (savedResult) { savedResult.textContent = ""; savedResult.hidden = true; }
+    renderAnalysisSetup();
+  });
+  document.getElementById("btn-save-analysis-setup")?.addEventListener("click", saveAnalysisSetup);
 
   // Mapping → back
   const btnBack = document.getElementById("btn-back-upload");

@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased] — Phase 2: Analysis Setup
+
+### Added
+- Automatic schema-based domain recommendations and candidate measures for Sales, Marketing, and Content.
+- Guided setup for choosing a supported domain, numeric measure, optional date field, and optional breakdown.
+- Analysis setup preview, validation, and active-session save bound to the current dataset ID.
+- Unit coverage for domain detection, field selection, and invalid or unavailable measures.
+
+### Scope
+- Marketing and Content dashboard rendering remains part of Phase 3's Dynamic Analytics Engine.
+- Sales dashboard behavior continues through the existing Revenue mapping and KPI pipeline.
+
 ## [2.0.0] — 2024-12 — Phase 3: Advanced Analytics
 
 ### Added

@@ -170,6 +170,45 @@
       <div class="table-scroll" id="preview-table-wrap" role="region" aria-label="Data preview" tabindex="0"></div>
     </div>
 
+    <section id="analysis-setup" class="analysis-setup" aria-labelledby="analysis-setup-title">
+      <div class="section-label" id="analysis-setup-title">Analysis Setup</div>
+      <p class="analysis-setup-intro">Choose how SalesPulse should prepare this dataset. Recommendations are based on its headers and detected column types.</p>
+      <fieldset class="analysis-mode-options">
+        <legend class="sr-only">Analysis setup mode</legend>
+        <label class="analysis-mode-card">
+          <input type="radio" name="analysis-mode" value="automatic" checked />
+          <span><strong>Automatic</strong><small>Recommend a business domain and useful fields from this dataset.</small></span>
+        </label>
+        <label class="analysis-mode-card">
+          <input type="radio" name="analysis-mode" value="guided" />
+          <span><strong>Guided</strong><small>Choose the domain and fields you want to start with.</small></span>
+        </label>
+      </fieldset>
+      <div id="analysis-guided-fields" class="analysis-guided-fields" hidden>
+        <label>Business domain
+          <select id="analysis-domain" class="analysis-select">
+            <option value="sales">Sales</option>
+            <option value="marketing">Marketing</option>
+            <option value="content">Content</option>
+          </select>
+        </label>
+        <label>Primary measure
+          <select id="analysis-metric" class="analysis-select"></select>
+        </label>
+        <label>Date field (optional)
+          <select id="analysis-date" class="analysis-select"></select>
+        </label>
+        <label>Break down by (optional)
+          <select id="analysis-breakdown" class="analysis-select"></select>
+        </label>
+      </div>
+      <div id="analysis-setup-preview" class="analysis-setup-preview" role="status" aria-live="polite"></div>
+      <div class="analysis-setup-actions">
+        <button id="btn-save-analysis-setup" class="btn-ghost btn-sm" type="button">Save Analysis Setup</button>
+        <span id="analysis-setup-result" class="analysis-setup-result" role="status" aria-live="polite" hidden></span>
+      </div>
+    </section>
+
     <!-- Column mapping -->
     <div class="mapping-section">
       <div class="section-label">Column Mapping <span class="label-hint">— Correct if detection is wrong</span></div>
@@ -476,6 +515,7 @@
 
 <script src="scripts/googleSheetsConnector.js"></script>
 <script src="scripts/universalTableModel.js"></script>
+<script src="scripts/analysisSetup.js"></script>
 <script src="script.js"></script>
 </body>
 </html>
