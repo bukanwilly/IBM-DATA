@@ -10,8 +10,8 @@
   "scripts": {
     "test":   "jest --runInBand --no-coverage",
     "report": "node scripts/generateDeliveryReport.js",
-    "lint":   "eslint script.js scripts/syncSheets.js scripts/googleSheetsConnector.js scripts/universalTableModel.js scripts/analysisSetup.js --env browser,node,es2022",
-    "check:syntax": "node --check script.js && node --check scripts/syncSheets.js && node --check scripts/googleSheetsConnector.js && node --check scripts/universalTableModel.js && node --check scripts/analysisSetup.js && node --check tests/unit.test.js && node --check tests/googleSheetsConnector.test.js && node --check tests/universalTableModel.test.js && node --check tests/analysisSetup.test.js",
+    "lint":   "eslint script.js scripts/syncSheets.js scripts/googleSheetsConnector.js scripts/universalTableModel.js scripts/analysisSetup.js scripts/generateDeliveryReport.js --env browser,node,es2022",
+    "check:syntax": "node --check script.js && node --check scripts/syncSheets.js && node --check scripts/googleSheetsConnector.js && node --check scripts/universalTableModel.js && node --check scripts/analysisSetup.js && node --check scripts/generateDeliveryReport.js && node --check tests/unit.test.js && node --check tests/googleSheetsConnector.test.js && node --check tests/universalTableModel.test.js && node --check tests/analysisSetup.test.js",
     "start":  "python -m http.server 8080 --directory .",
     "start:node": "npx serve . -p 8080"
   },
