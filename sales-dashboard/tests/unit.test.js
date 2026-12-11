@@ -11,6 +11,11 @@
  * ──────────────────────────────────────────────────────────────────
  */
 
+let productionState, productionBuildPipeline, calculateTransactionMetrics;
+if (typeof module !== "undefined" && module.exports) {
+  ({ state: productionState, buildPipeline: productionBuildPipeline, calculateTransactionMetrics } = require("../script"));
+}
+
 /* ── Minimal harness for direct browser execution (no-op when Jest present) */
 if (typeof describe === "undefined") {
   var _suites = [], _current = null;
@@ -42,6 +47,17 @@ if (typeof describe === "undefined") {
    ══════════════════════════════════════════════════════════════════ */
 
 function _sumKey(arr, k) { return arr.reduce((s, r) => s + (Number(r[k]) || 0), 0); }
+function _transactions(rows, transactionValues, orderIds) {
+  if (transactionValues) {
+    const nums = rows.map(r => r[transactionValues]);
+    return nums.length && nums.every(v => Number.isFinite(v) && v > 0) ? nums.reduce((a,b)=>a+b,0) : null;
+  }
+  if (orderIds) {
+    const ids = rows.map(r=>r[orderIds]);
+    return ids.length && ids.every(Boolean) ? new Set(ids).size : null;
+  }
+  return null;
+}
 function _avgKey(arr, k) { return arr.length ? _sumKey(arr, k) / arr.length : 0; }
 function _pctChange(a, b) { if (!isFinite(b) || b === 0) return null; return (a - b) / b * 100; }
 function _fmtNum(n) {
@@ -239,7 +255,7 @@ describe("KPI calculations", () => {
     const txn = _sumKey(SAMPLE_ROWS, "_txn");
     const aov = rev / txn;
     expect(aov).toBeGreaterThan(0);
-    expect(aov).toBeCloseTo(631188.12, 0);
+    expect(aov).toBeCloseTo(630693.07, 0);
   });
   it("avg discount > 0", () => {
     const avg = _avgKey(SAMPLE_ROWS, "_disc");
@@ -256,6 +272,93 @@ describe("KPI calculations", () => {
     const [h1, h2] = _splitHalves(SAMPLE_ROWS);
     const g = _pctChange(_sumKey(h2, "_rev"), _sumKey(h1, "_rev"));
     expect(g).toBeGreaterThan(0);
+  });
+});
+
+describe("transaction grain reliability", () => {
+  it("sums valid Transactions for aggregated rows", () => expect(_transactions([{t:4},{t:7}], "t")).toBe(11));
+  it("counts distinct Order IDs", () => expect(_transactions([{id:"A"},{id:"B"}], null, "id")).toBe(2));
+  it("counts repeated Order IDs once for order lines", () => expect(_transactions([{id:"A"},{id:"A"},{id:"B"}], null, "id")).toBe(2));
+  it("returns unavailable for missing transaction values", () => expect(_transactions([{t:4},{t:null}], "t")).toBeNull());
+  it("returns unavailable for invalid or negative transaction values", () => expect(_transactions([{t:4},{t:-1}], "t")).toBeNull());
+  it("returns unavailable for zero transaction values", () => expect(_transactions([{t:0}], "t")).toBeNull());
+  it("calculates AOV with valid denominator", () => expect(1000 / _transactions([{t:2},{t:3}], "t")).toBe(200));
+  it("does not calculate AOV without transaction counts", () => expect(_transactions([{rev:1000}], null, null)).toBeNull());
+  it("keeps revenue independently calculable", () => expect(_sumKey([{_rev:50},{_rev:70}], "_rev")).toBe(120));
+  it("reproduces demo dataset totals", () => {
+    expect(_sumKey(SAMPLE_ROWS, "_rev")).toBe(127400000);
+    expect(_sumKey(SAMPLE_ROWS, "_txn")).toBe(202);
+  });
+});
+
+if (productionState) describe("production pipeline and KPI transaction logic", () => {
+  beforeEach(() => {
+    productionState.fileName = "test.csv";
+    productionState.mapping = { revenue: "Revenue" };
+    productionState.rawRows = [];
+    productionState.rawData = [];
+    productionState.filtered = [];
+    productionState.dqReport = {};
+  });
+
+  it("counts distinct Order IDs, including duplicates, on the active filtered rows", () => {
+    productionState.mapping.order_id = "Order ID";
+    productionState.rawRows = [
+      { Revenue: "100", "Order ID": "A" },
+      { Revenue: "50", "Order ID": "A" },
+      { Revenue: "200", "Order ID": "B" },
+    ];
+    productionBuildPipeline();
+    expect(productionState.rawData.map(row => row._txn)).toEqual([1, 0, 1]);
+    expect(calculateTransactionMetrics(productionState.filtered, "order_id")).toEqual({ transactions: 2, aov: 175 });
+    expect(calculateTransactionMetrics(productionState.filtered.slice(1), "order_id").transactions).toBe(2);
+  });
+
+  it("does not infer transactions from row count or incomplete Order IDs", () => {
+    productionState.mapping.order_id = "Order ID";
+    productionState.rawRows = [{ Revenue: "100", "Order ID": "A" }, { Revenue: "50", "Order ID": "" }];
+    productionBuildPipeline();
+    expect(calculateTransactionMetrics(productionState.filtered, "order_id")).toEqual({ transactions: null, aov: null });
+    expect(calculateTransactionMetrics(productionState.filtered, null).transactions).toBeNull();
+  });
+
+  it("requires every aggregated transaction value to be valid and positive", () => {
+    productionState.mapping.transactions = "Transactions";
+    for (const value of ["", "bad", "0", "-2"]) {
+      productionState.rawRows = [{ Revenue: "100", Transactions: "2" }, { Revenue: "50", Transactions: value }];
+      productionBuildPipeline();
+      expect(calculateTransactionMetrics(productionState.filtered, "count")).toEqual({ transactions: null, aov: null });
+    }
+    productionState.rawRows = [{ Revenue: "100", Transactions: "2" }, { Revenue: "50", Transactions: "3" }];
+    productionBuildPipeline();
+    expect(calculateTransactionMetrics(productionState.filtered, "count")).toEqual({ transactions: 5, aov: 30 });
+  });
+
+  it("handles empty data and filtered results without producing AOV", () => {
+    expect(calculateTransactionMetrics([], "count")).toEqual({ transactions: null, aov: null });
+    productionState.rawRows = [{ Revenue: "100" }];
+    productionBuildPipeline();
+    productionState.filtered = [];
+    expect(calculateTransactionMetrics(productionState.filtered, null)).toEqual({ transactions: null, aov: null });
+  });
+
+  it("rejects invalid dates and missing revenue mappings in the production pipeline", () => {
+    productionState.mapping = { revenue: "Revenue", date: "Date" };
+    productionState.rawRows = [{ Revenue: "100", Date: "not-a-date" }];
+    productionBuildPipeline();
+    expect(productionState.rawData).toHaveLength(0);
+    expect(productionState.dqReport.invalidRows).toBe(1);
+    productionState.mapping = { revenue: "Missing Revenue" };
+    productionState.rawRows = [{ Revenue: "100" }];
+    productionBuildPipeline();
+    expect(productionState.rawData).toHaveLength(0);
+  });
+
+  it("keeps zero revenue valid while rejecting negative revenue", () => {
+    productionState.rawRows = [{ Revenue: "0" }, { Revenue: "-1" }];
+    productionBuildPipeline();
+    expect(productionState.rawData.map(row => row._rev)).toEqual([0]);
+    expect(productionState.dqReport.invalidRows).toBe(1);
   });
 });
 

@@ -18,6 +18,7 @@ Upload CSV / Excel → Auto-detect columns → KPIs, Charts, Insights, Forecasts
 | **Schema** | Auto-detects 16 column roles (EN + ID synonyms) · User-correctable mapping UI |
 | **Validation** | Outlier flagging (±3σ revenue) · Duplicate detection · Discount scale auto-detect (0–1 vs 0–100) |
 | **KPIs** | Revenue · AOV · Transactions · Qty Sold · Avg Discount · H1→H2 Growth · Profit |
+
 | **Charts** | Revenue Trend (daily/weekly/monthly/quarterly) · Category Doughnut · Region Bar · Top 10 Products · Salesperson Leaderboard · Channel Doughnut · Discount Scatter |
 | **Insights** | Max 5 evidence-based cards · Smart alerts (discount ≥ 10% / ≥ 12%) |
 | **Recommendations** | Prioritised action cards with KPI metrics and timelines |
@@ -32,6 +33,13 @@ Upload CSV / Excel → Auto-detect columns → KPIs, Charts, Insights, Forecasts
 | **UX** | Dark mode · Collapsible sections · Sortable/searchable detail table · Accessible (WCAG AA) |
 | **Google Sheets** | Scheduled daily sync via `scripts/syncSheets.js` + GitHub Actions |
 | **CI/CD** | Automated test + deploy to GitHub Pages via `.github/workflows/pages.yml` |
+
+### Transaction and AOV rules
+
+- If a valid `Transactions` column is mapped, the KPI sums its positive numeric values. If any included row has a missing, invalid, zero, or negative transaction count, Transactions and AOV are unavailable for that filtered view.
+- Otherwise, if `Order ID` is mapped, Transactions is the distinct count of non-empty Order IDs in the active filtered rows. Repeated IDs (order lines) count once; if any included row lacks an ID, Transactions and AOV are unavailable.
+- Row count is never used as a transaction proxy. Without either usable source, Transactions and AOV are unavailable. AOV is `SUM(revenue) / Transactions` only when the denominator is valid and greater than zero.
+- Zero revenue is valid; negative or unparseable revenue rows are excluded by the pipeline. Revenue remains independently calculated when transaction data is unavailable.
 
 ---
 
@@ -209,7 +217,7 @@ Google Sheets ──fetch──► scripts/syncSheets.js ──write──► da
                                                     index.html (dashboard)
 ```
 
-The workflow `.github/workflows/refresh-sheets.yml` runs daily at 06:00 UTC, commits `data/sheet.json` to the repo, and GitHub Pages automatically redeploys.
+The workflow `.github/workflows/refresh-sheets.yml` runs daily at 06:00 UTC and after pushes to `main` that change `sales-dashboard/**`. It commits `data/sheet.json` to the repo. It can also be started manually from GitHub Actions; use its dry-run option to preview without writing the JSON file.
 
 ### Loading sheet.json in the dashboard
 

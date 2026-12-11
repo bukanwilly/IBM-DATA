@@ -146,6 +146,20 @@ function pctChange(a, b) {
 }
 function sumKey(arr, k) { return arr.reduce((s,r)=>s+(Number.isFinite(Number(r[k]))?Number(r[k]):0), 0); }
 function avgKey(arr, k) { const vals=arr.map(r=>Number(r[k])).filter(Number.isFinite); return vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : 0; }
+function calculateTransactionMetrics(rows, method) {
+  if (!rows.length || !method) return { transactions: null, aov: null };
+  let transactions;
+  if (method === "order_id") {
+    if (rows.some(row => !row._orderId)) return { transactions: null, aov: null };
+    transactions = new Set(rows.map(row => row._orderId)).size;
+  } else if (method === "count") {
+    if (rows.some(row => !Number.isFinite(row._txn) || row._txn <= 0)) return { transactions: null, aov: null };
+    transactions = sumKey(rows, "_txn");
+  } else {
+    return { transactions: null, aov: null };
+  }
+  return { transactions, aov: transactions > 0 ? sumKey(rows, "_rev") / transactions : null };
+}
 function groupBy(arr, k) {
   return arr.reduce((acc,r)=>{ const v=r[k]||"Unknown"; (acc[v]=acc[v]||[]).push(r); return acc; }, {});
 }
@@ -693,7 +707,17 @@ function buildPipeline() {
     complete: hasTxn ? invalidTxnRows === 0 : hasOrderId && valid.every(r => r._orderId),
     warnings: !hasTxn && !hasOrderId ? ["Transaction counts unavailable; row count is not used as a proxy."] : invalidTxnRows ? [`${invalidTxnRows} rows have missing, zero, negative, or invalid transaction values.`] : []
   };
-  if (!hasTxn && hasOrderId) valid.forEach(r => { r._txn = r._orderId ? 1 : null; });
+  if (!hasTxn && hasOrderId) {
+    const counted = new Set();
+    valid.forEach(r => {
+      if (!r._orderId) r._txn = null;
+      else if (counted.has(r._orderId)) r._txn = 0;
+      else { counted.add(r._orderId); r._txn = 1; }
+    });
+    dq.transactionData.available = orderIds.size > 0;
+    dq.transactionData.complete = valid.every(r => !!r._orderId);
+    if (!dq.transactionData.complete) dq.transactionData.warnings.push("Some rows have no Order ID.");
+  }
   if (dq.transactionData.warnings.length) dq.status = "warn";
   if (dq.invalidRows || dq.duplicates) dq.status = dq.invalidRows > dq.validRows * .3 ? "fail" : "warn";
 
@@ -868,25 +892,25 @@ function renderKPIs() {
   }
 
   const totalRev  = sumKey(f,"_rev");
-  const txnComplete = f.length > 0 && f.every(r => Number.isFinite(r._txn) && r._txn > 0);
-  const totalTxn  = txnComplete ? sumKey(f,"_txn") : null;
+  const transactionMethod = state.mapping.transactions ? "count" : state.mapping.order_id ? "order_id" : null;
+  const { transactions: totalTxn, aov } = calculateTransactionMetrics(f, transactionMethod);
   const totalQty  = sumKey(f,"_qty");
   const avgDisc   = avgKey(f,"_disc");
   const profArr   = f.filter(r=>r._prof!==null);
   const totalProf = profArr.length ? sumKey(profArr,"_prof") : null;
-  const aov       = totalTxn > 0 ? totalRev / totalTxn : null;
-
   const [h1, h2]  = splitHalves(f);
   const hasSplit  = h1.length > 0 && h2.length > 0;
+  const h1Metrics = calculateTransactionMetrics(h1, transactionMethod);
+  const h2Metrics = calculateTransactionMetrics(h2, transactionMethod);
 
   const revGrowth = hasSplit ? pctChange(sumKey(h2,"_rev"), sumKey(h1,"_rev")) : null;
 
   const QKPIS = [
     { id: "kpi-rev",   label: "Revenue",      val: fmtCurrency(totalRev), deltaVal: revGrowth,      inv: false, def: "revenue",      color: "#2563eb", warn: null },
     { id: "kpi-aov",   label: "Avg Order Val", val: aov!==null?fmtCurrency(Math.round(aov)):"N/A",
-      deltaVal: hasSplit&&sumKey(h1,"_txn")>0 ? pctChange(sumKey(h2,"_rev")/sumKey(h2,"_txn"), sumKey(h1,"_rev")/sumKey(h1,"_txn")) : null,
+      deltaVal: hasSplit&&h1Metrics.aov!==null&&h2Metrics.aov!==null ? pctChange(h2Metrics.aov, h1Metrics.aov) : null,
       inv: false, def: "aov", color: "#0d9488", warn: null },
-    { id: "kpi-txn",   label: "Transactions",  val: totalTxn === null ? "N/A" : fmtNum(totalTxn), deltaVal: hasSplit && h1.every(r=>r._txn>0) && h2.every(r=>r._txn>0) ? pctChange(sumKey(h2,"_txn"),sumKey(h1,"_txn")) : null, inv: false, def: "transactions", color: "#7c3aed", warn: null },
+    { id: "kpi-txn",   label: "Transactions",  val: totalTxn === null ? "N/A" : fmtNum(totalTxn), deltaVal: hasSplit && h1Metrics.transactions !== null && h2Metrics.transactions !== null ? pctChange(h2Metrics.transactions,h1Metrics.transactions) : null, inv: false, def: "transactions", color: "#7c3aed", warn: null },
     { id: "kpi-qty",   label: "Qty Sold",       val: colExists("quantity") ? fmtNum(totalQty)+" units" : "N/A",
       deltaVal: hasSplit&&colExists("quantity") ? pctChange(sumKey(h2,"_qty"),sumKey(h1,"_qty")) : null,
       inv: false, def: "quantity", color: "#0284c7", warn: null },
@@ -2279,7 +2303,11 @@ function renderAll(persistFilters = false) {
 /* ════════════════════════════════════════════════════════════════
    BOOT — EVENT LISTENERS
    ════════════════════════════════════════════════════════════════ */
-document.addEventListener("DOMContentLoaded", () => {
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { state, buildPipeline, calculateTransactionMetrics };
+}
+
+if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", () => {
   initUpload();
   initDarkMode();
   initDashboardNavigation();

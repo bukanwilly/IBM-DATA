@@ -4,6 +4,12 @@ name: Sync Google Sheets → data/sheet.json
 # WHEN THIS RUNS
 # ─────────────────────────────────────────────────────────────────
 on:
+  push:
+    branches: ["main"]
+    paths:
+      - "sales-dashboard/**"
+      - ".github/workflows/refresh-sheets.yml"
+
   # Daily at 06:00 UTC (adjust to your timezone)
   schedule:
     - cron: "0 6 * * *"
@@ -37,6 +43,9 @@ jobs:
   sync:
     name: Fetch & Commit sheet.json
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sales-dashboard
 
     steps:
       # ── 1. Checkout ─────────────────────────────────────────────
@@ -53,11 +62,15 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
+          cache-dependency-path: sales-dashboard/package-lock.json
 
       # ── 3. Install googleapis (sync-only dependency) ─────────────
+      - name: Install project dependencies
+        run: npm ci
+
       - name: Install sync dependencies
         run: |
-          npm install --save-dev googleapis@134
+          npm install --no-save googleapis@134
           echo "✅ googleapis installed"
 
       # ── 4. Validate secrets are present ─────────────────────────
@@ -88,6 +101,7 @@ jobs:
 
       # ── 6. Verify output file exists and is valid JSON ───────────
       - name: Validate output
+        if: ${{ !inputs.dry_run }}
         run: |
           if [ ! -f "data/sheet.json" ]; then
             echo "❌ data/sheet.json was not created."
@@ -104,7 +118,7 @@ jobs:
       # ── 7. Commit and push data/sheet.json ──────────────────────
       # Skipped on dry-run
       - name: Commit data/sheet.json
-        if: ${{ inputs.dry_run != 'true' }}
+        if: ${{ !inputs.dry_run }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

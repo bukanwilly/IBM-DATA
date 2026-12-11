@@ -8,8 +8,9 @@
     "node": ">=18"
   },
   "scripts": {
-    "test":   "jest tests/unit.test.js --no-coverage",
-    "lint":   "eslint script.js --env browser,es2022",
+    "test":   "jest --runInBand --no-coverage",
+    "lint":   "eslint script.js scripts/syncSheets.js --env browser,node,es2022",
+    "check:syntax": "node --check script.js && node --check scripts/syncSheets.js && node --check tests/unit.test.js",
     "start":  "python -m http.server 8080 --directory .",
     "start:node": "npx serve . -p 8080"
   },

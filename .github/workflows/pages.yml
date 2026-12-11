@@ -4,6 +4,10 @@ on:
   push:
     branches: ["main"]
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Sync Google Sheets → data/sheet.json"]
+    types: [completed]
+    branches: ["main"]
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
@@ -20,6 +24,7 @@ jobs:
   # ── Job 1: Validate HTML & JS syntax, run unit tests ─────────────
   test:
     name: Validate & Test
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -30,15 +35,26 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
+          cache-dependency-path: sales-dashboard/package-lock.json
 
-      - name: Install dev dependencies (Jest only)
-        run: npm install --save-dev jest@29 2>/dev/null || true
+      - name: Install project dependencies
+        working-directory: sales-dashboard
+        run: npm ci
 
       - name: Run unit tests
-        run: npx jest tests/unit.test.js --no-coverage --passWithNoTests
-        continue-on-error: false
+        working-directory: sales-dashboard
+        run: npm test
+
+      - name: Run lint
+        working-directory: sales-dashboard
+        run: npm run lint
+
+      - name: Validate JavaScript syntax
+        working-directory: sales-dashboard
+        run: npm run check:syntax
 
       - name: Check HTML validity (basic)
+        working-directory: sales-dashboard
         run: |
           # Check index.html is well-formed (has DOCTYPE, body, script tags)
           grep -q '<!DOCTYPE html>'  index.html && echo "✅ DOCTYPE present"
@@ -49,6 +65,7 @@ jobs:
           echo "✅ HTML basic checks passed"
 
       - name: Check JS brace balance
+        working-directory: sales-dashboard
         run: |
           OPEN=$(grep -o '{' script.js | wc -l)
           CLOSE=$(grep -o '}' script.js | wc -l)
@@ -56,6 +73,7 @@ jobs:
           [ "$OPEN" -eq "$CLOSE" ] && echo "✅ Brace balance OK" || (echo "❌ Brace mismatch!" && exit 1)
 
       - name: Check no eval() usage
+        working-directory: sales-dashboard
         run: |
           if grep -n 'eval(' script.js; then
             echo "❌ eval() found — security violation!"
@@ -65,6 +83,7 @@ jobs:
           fi
 
       - name: Check no hardcoded secrets
+        working-directory: sales-dashboard
         run: |
           # Ensure no API keys, tokens, or passwords are in JS
           if grep -iE '(api_key|apikey|secret|password|token)\s*=\s*["\x27][A-Za-z0-9]{10,}' script.js; then
@@ -93,8 +112,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository root (all static files)
-          path: "."
+          path: "sales-dashboard"
 
       - name: Deploy to GitHub Pages
         id: deployment

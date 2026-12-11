@@ -68,7 +68,6 @@ const REQUIRED_COLS  = [];    // Add column names here to enforce their presence
 /* ── Entry point ────────────────────────────────────────────────── */
 async function main() {
   console.log("SalesPulse Sheets Sync — starting");
-  console.log(`  Sheet ID  : ${SHEET_ID || "(not set)"}`);
   console.log(`  Tab name  : ${SHEET_NAME}`);
   console.log(`  Output    : ${OUTPUT_PATH}`);
   console.log(`  Dry run   : ${DRY_RUN}`);
