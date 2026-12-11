@@ -6,7 +6,7 @@ Upload CSV / Excel → Auto-detect columns → KPIs, Charts, Insights, Forecasts
 [![Deploy to GitHub Pages](https://github.com/your-org/sales-dashboard/actions/workflows/pages.yml/badge.svg)](https://github.com/your-org/sales-dashboard/actions/workflows/pages.yml)
 [![Sheets Sync](https://github.com/your-org/sales-dashboard/actions/workflows/refresh-sheets.yml/badge.svg)](https://github.com/your-org/sales-dashboard/actions/workflows/refresh-sheets.yml)
 
-> **No backend. No API keys in the browser. No data ever leaves your machine.**
+> **No SalesPulse backend. Uploaded files stay in your browser; public Google Sheets are fetched directly from Google. No API keys are used by the browser connector.**
 
 ---
 
@@ -119,6 +119,12 @@ Tests: 60 passed, 0 failed
 ```
 
 ---
+
+## Public Google Sheets connector
+
+Copy the link with Google Sheets' **Share** button, set access to **Anyone with the link — Viewer**, then enter the URL and a source name in the dashboard. Without a tab `gid`, SalesPulse imports the first worksheet by default; a link copied while viewing another tab selects that tab. Connect validates the sheet, shows a preview of up to 10 rows, and passes accepted data into the existing mapping and validation pipeline. Empty cells remain empty. Private sheets and OAuth sign-in are not supported.
+
+The connector fetches the public CSV export directly from Google in the browser; data is not sent to a SalesPulse backend. It uses the first worksheet when the URL has no tab `gid`; browser CORS or sharing settings may still block access. It is separate from the scheduled GitHub Actions sync, whose service-account key stays in GitHub Actions Secrets.
 
 ## 🌐 Publishing to GitHub Pages
 

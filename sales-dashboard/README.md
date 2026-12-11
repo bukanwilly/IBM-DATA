@@ -6,7 +6,7 @@ Upload CSV / Excel → Auto-detect columns → KPIs, Charts, Insights, Forecasts
 [![Deploy to GitHub Pages](https://github.com/your-org/sales-dashboard/actions/workflows/pages.yml/badge.svg)](https://github.com/your-org/sales-dashboard/actions/workflows/pages.yml)
 [![Sheets Sync](https://github.com/your-org/sales-dashboard/actions/workflows/refresh-sheets.yml/badge.svg)](https://github.com/your-org/sales-dashboard/actions/workflows/refresh-sheets.yml)
 
-> **No backend. No API keys in the browser. No data ever leaves your machine.**
+> **No SalesPulse backend. Uploaded files stay in your browser; public Google Sheets are fetched directly from Google. No API keys are used by the browser connector.**
 
 ---
 
@@ -61,10 +61,12 @@ sales-dashboard/
 │   └── sheet.json               ← Output of Google Sheets sync (created by CI)
 │
 ├── scripts/
-│   └── syncSheets.js            ← Node.js Google Sheets → data/sheet.json sync script
+│   ├── syncSheets.js            ← Node.js Google Sheets → data/sheet.json sync script
+│   └── googleSheetsConnector.js ← Public Google Sheets browser connector
 │
 ├── tests/
-│   ├── unit.test.js             ← 60+ unit tests (Jest + browser compatible)
+│   ├── unit.test.js             ← Analytics unit tests (Jest + browser compatible)
+│   ├── googleSheetsConnector.test.js ← Connector and production pipeline integration tests
 │   └── test-runner.html         ← Browser test UI (no install required)
 │
 └── .github/
@@ -105,7 +107,7 @@ Expected: **60+ tests, 0 failures**, green ✅ banner.
 ### Jest (requires Node ≥ 18)
 cd sales-dashboard
 npm install        # installs Jest
-npm test           # runs tests/unit.test.js
+npm test           # runs all tests/*.test.js files
 Expected output:
 PASS  tests/unit.test.js
   sumKey              ✓ (3 tests)
@@ -123,7 +125,7 @@ PASS  tests/unit.test.js
   smart alert thresholds ✓ (3 tests)
   data validation     ✓ (5 tests)
 
-Tests: 60 passed, 0 failed
+Tests: all discovered Jest tests must pass (no pass-with-no-tests override)
 ```
 
 ---
@@ -185,6 +187,17 @@ Click the same element again to toggle the filter off (resets to "All").
 ---
 
 ## 🔄 Google Sheets Integration
+
+### Connect a public sheet in the dashboard
+
+1. Copy the spreadsheet link using Google Sheets' **Share** button and paste it. If the URL has no tab `gid`, SalesPulse imports the first worksheet by default. To import a different tab, copy the URL while viewing that tab.
+2. Set General access to **Anyone with the link — Viewer**. Private sheets and OAuth sign-in are not supported by this browser connector.
+3. In SalesPulse BI, enter a source name and the sheet URL, choose **Connect**, review the metadata and preview (up to 10 rows), then choose **Use This Data**.
+4. The sheet enters the same column-mapping, validation, and analytics flow as CSV/Excel. Empty cells stay empty for normal validation; they are not converted to zero or a transaction.
+
+The connector validates the Google Sheets URL and rejects non-CSV responses, empty data, missing/duplicate headers, inconsistent rows, oversized responses (over 50 MB), and network/CORS or HTTP errors. It shows whether the first worksheet was selected by default or a specific tab was selected from the link. Public Sheets are fetched directly from Google in the browser and are not sent to a SalesPulse server. Browser CORS or Google sharing settings can prevent a connection even when a sheet link opens for you.
+
+This one-time browser connector is separate from the scheduled GitHub Actions sync documented below. That sync uses its service-account key only in GitHub Actions Secrets; it is not used by the browser connector.
 
 ### One-time setup
 

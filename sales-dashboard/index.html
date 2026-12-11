@@ -49,6 +49,42 @@
       </label>
     </div>
 
+    <section class="google-source-card" aria-labelledby="google-source-title">
+      <div class="google-source-heading">
+        <span class="google-source-mark" aria-hidden="true">G</span>
+        <div>
+          <h2 id="google-source-title">Connect a public Google Sheet</h2>
+          <p>Read-only access. The sheet must be viewable by anyone with its link.</p>
+        </div>
+      </div>
+      <div class="google-source-fields">
+        <div class="google-source-field">
+          <label for="google-source-name">Source name</label>
+          <input id="google-source-name" class="google-source-input" type="text" maxlength="80" value="Google Sheets source" autocomplete="off" />
+        </div>
+        <div class="google-source-field">
+          <label for="google-source-url">Google Sheets URL</label>
+          <input id="google-source-url" class="google-source-input" type="url" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/.../edit#gid=0" autocomplete="url" aria-describedby="google-source-help" />
+        </div>
+      </div>
+      <p id="google-source-help" class="google-source-help">Paste a Google Sheets link. If the link does not specify a tab, SalesPulse uses the first worksheet; a link copied while viewing another tab selects that tab.</p>
+      <div class="google-source-actions">
+        <button id="google-source-connect" class="btn-primary" type="button">Connect</button>
+        <span id="google-source-status" class="google-source-status" role="status" aria-live="polite" aria-atomic="true"></span>
+      </div>
+      <div id="google-source-preview" class="google-source-preview" hidden aria-labelledby="google-source-preview-title">
+        <div class="google-source-preview-heading">
+          <div>
+            <div id="google-source-preview-title" class="section-label">Data preview</div>
+            <p id="google-source-preview-meta" class="google-source-preview-meta"></p>
+          </div>
+          <button id="google-source-use" class="btn-primary" type="button">Use This Data</button>
+        </div>
+        <div id="google-source-preview-columns" class="google-source-columns" aria-label="Column names"></div>
+        <div id="google-source-preview-table" class="table-scroll google-source-table" role="region" aria-label="Google Sheets data preview" tabindex="0"></div>
+      </div>
+    </section>
+
     <!-- Upload progress -->
     <div id="upload-progress" class="upload-progress" style="display:none;" role="status" aria-live="polite">
       <div class="progress-bar-wrap"><div id="progress-bar" class="progress-bar"></div></div>
@@ -63,7 +99,7 @@
 
     <!-- Portfolio note -->
     <div class="privacy-note">
-      <span>&#128274;</span> Your file is processed entirely in your browser. Nothing is uploaded to any server.
+      <span>&#128274;</span> Uploaded files stay in your browser. Public Sheets are fetched directly from Google, not sent to a SalesPulse server.
       <a href="#portfolio-info" class="link-subtle">About this dashboard</a>
     </div>
   </div>
@@ -95,8 +131,8 @@
       <div class="portfolio-card">
         <div class="portfolio-card-title">&#9432; Privacy</div>
         <ul class="portfolio-list">
-          <li>Files never leave your browser</li>
-          <li>No data sent to any server</li>
+          <li>Uploaded files are processed in your browser</li>
+          <li>Public Sheets are read directly from Google</li>
           <li>No analytics or tracking on your data</li>
           <li>Clear Data button removes all data from session</li>
           <li>Safe to use with business data</li>
@@ -422,7 +458,7 @@
 </div>
 <!-- end #dashboard-screen -->
 <footer class="app-footer" role="contentinfo">
-  <span>SalesPulse BI &copy; 2024 — Client-side analytics. Your data never leaves your browser.</span>
+  <span>SalesPulse BI &copy; 2024 — Client-side analytics. Uploaded files stay in your browser; public Sheets are read from Google.</span>
   <button id="btn-new-file" class="btn-ghost btn-sm" style="display:none;">&#8679; New File</button>
 </footer>
 
@@ -438,6 +474,7 @@
   </div>
 </div>
 
+<script src="scripts/googleSheetsConnector.js"></script>
 <script src="script.js"></script>
 </body>
 </html>

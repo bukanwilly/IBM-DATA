@@ -9,8 +9,8 @@
   },
   "scripts": {
     "test":   "jest --runInBand --no-coverage",
-    "lint":   "eslint script.js scripts/syncSheets.js --env browser,node,es2022",
-    "check:syntax": "node --check script.js && node --check scripts/syncSheets.js && node --check tests/unit.test.js",
+    "lint":   "eslint script.js scripts/syncSheets.js scripts/googleSheetsConnector.js --env browser,node,es2022",
+    "check:syntax": "node --check script.js && node --check scripts/syncSheets.js && node --check scripts/googleSheetsConnector.js && node --check tests/unit.test.js && node --check tests/googleSheetsConnector.test.js",
     "start":  "python -m http.server 8080 --directory .",
     "start:node": "npx serve . -p 8080"
   },

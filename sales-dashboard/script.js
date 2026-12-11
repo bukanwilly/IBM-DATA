@@ -109,6 +109,7 @@ let state = {
   fileSize:   0,
   sheets:     [],       // sheet names (Excel only)
   activeSheet: "",
+  activeDataSource: null,
   tableSort:  { col: null, asc: true },
   tableSearch: "",
   trendGran:  "month",
@@ -281,6 +282,7 @@ function initDashboardNavigation() {
    FILE UPLOAD — drag-drop + input
    ════════════════════════════════════════════════════════════════ */
 function initUpload() {
+  initGoogleSheetsSource();
   const zone  = document.getElementById("drop-zone");
   const input = document.getElementById("file-input");
   if (!zone || !input) return;
@@ -310,6 +312,144 @@ function handleFile(file) {
   else readExcel(file);
 }
 
+function setParsedDataset({ headers, rows, fileName, fileSize = 0, sheets = [], activeSheet = "", source = null }) {
+  state.rawHeaders = headers;
+  state.rawRows = rows;
+  state.rawData = [];
+  state.filtered = [];
+  state.mapping = {};
+  state.dqReport = {};
+  state.fileName = fileName;
+  state.fileSize = fileSize;
+  state.sheets = sheets;
+  state.activeSheet = activeSheet;
+  state.activeDataSource = source;
+}
+
+function initGoogleSheetsSource() {
+  const nameInput = document.getElementById("google-source-name");
+  const urlInput = document.getElementById("google-source-url");
+  const connectButton = document.getElementById("google-source-connect");
+  const useButton = document.getElementById("google-source-use");
+  const status = document.getElementById("google-source-status");
+  const preview = document.getElementById("google-source-preview");
+  const previewMeta = document.getElementById("google-source-preview-meta");
+  const previewColumns = document.getElementById("google-source-preview-columns");
+  const previewTable = document.getElementById("google-source-preview-table");
+  if (!nameInput || !urlInput || !connectButton || !useButton || !status || !preview) return;
+
+  let candidate = null;
+  const setStatus = (message, stateName = "idle") => {
+    status.textContent = message;
+    status.dataset.state = stateName;
+  };
+  const invalidatePreview = () => {
+    if (!candidate) return;
+    candidate = null;
+    preview.hidden = true;
+    useButton.disabled = true;
+    setStatus("The source details changed. Connect again to refresh the preview.");
+  };
+  nameInput.addEventListener("input", invalidatePreview);
+  urlInput.addEventListener("input", invalidatePreview);
+
+  connectButton.addEventListener("click", async () => {
+    candidate = null;
+    preview.hidden = true;
+    useButton.disabled = true;
+    connectButton.disabled = true;
+    nameInput.disabled = true;
+    urlInput.disabled = true;
+    setStatus("Connecting to the public spreadsheet…", "loading");
+
+    try {
+      const connector = window.SalesPulseGoogleSheets;
+      if (!connector) throw new Error("The Google Sheets connector did not load. Reload the page and try again.");
+      const connected = await connector.connectPublicGoogleSheet({
+        url: urlInput.value,
+        name: nameInput.value,
+        papa: window.Papa,
+      });
+      candidate = connected;
+      renderGoogleSheetsPreview(connected, previewMeta, previewColumns, previewTable);
+      preview.hidden = false;
+      useButton.disabled = false;
+      const age = new Date(connected.source.lastFetchedAt).toLocaleString();
+      setStatus(`Connected and validated. Fetched ${age}. Review the preview before using the data.`, "success");
+    } catch (error) {
+      setStatus(error && error.message ? error.message : "Could not connect to this spreadsheet.", "error");
+    } finally {
+      connectButton.disabled = false;
+      nameInput.disabled = false;
+      urlInput.disabled = false;
+    }
+  });
+
+  useButton.addEventListener("click", () => {
+    if (!candidate) return;
+    const selected = candidate;
+    setParsedDataset({
+      headers: selected.headers,
+      rows: selected.rows,
+      fileName: selected.source.name,
+      fileSize: selected.responseBytes,
+      sheets: [selected.source.worksheetGid === null ? "First worksheet (default)" : `gid:${selected.source.worksheetGid}`],
+      activeSheet: selected.source.worksheetGid === null ? "First worksheet (default)" : `gid:${selected.source.worksheetGid}`,
+      source: selected.source,
+    });
+    candidate = null;
+    preview.hidden = true;
+    useButton.disabled = true;
+    setStatus("Public Google Sheet selected. Review its columns before generating the dashboard.", "success");
+    goToMapping();
+  });
+}
+
+function renderGoogleSheetsPreview(connected, metaElement, columnsElement, tableElement) {
+  const source = connected.source;
+  const shortId = source.spreadsheetId.length > 14
+    ? `${source.spreadsheetId.slice(0, 7)}…${source.spreadsheetId.slice(-5)}`
+    : source.spreadsheetId;
+  const worksheetLabel = source.worksheetGid === null
+    ? "First worksheet (default; no tab specified in link)"
+    : `Worksheet gid ${source.worksheetGid}`;
+  metaElement.textContent = `${source.name} · Spreadsheet ${shortId} · ${worksheetLabel} · ${source.rowCount.toLocaleString()} rows · ${source.columnCount} columns · ${source.status}`;
+
+  columnsElement.replaceChildren();
+  connected.headers.forEach(header => {
+    const chip = document.createElement("span");
+    chip.className = "google-source-column";
+    chip.textContent = header;
+    columnsElement.appendChild(chip);
+  });
+
+  const table = document.createElement("table");
+  table.className = "data-table";
+  const thead = document.createElement("thead");
+  const headingRow = document.createElement("tr");
+  connected.headers.forEach(header => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = header;
+    headingRow.appendChild(cell);
+  });
+  thead.appendChild(headingRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  connected.previewRows.forEach(row => {
+    const tr = document.createElement("tr");
+    connected.headers.forEach(header => {
+      const cell = document.createElement("td");
+      cell.textContent = String(row[header] ?? "").slice(0, 120);
+      tr.appendChild(cell);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  tableElement.replaceChildren(table);
+}
+
 function readCSV(file) {
   showProgress(30, "Parsing CSV…");
   Papa.parse(file, {
@@ -320,10 +460,7 @@ function readCSV(file) {
     complete: res => {
       showProgress(80, "Validating…");
       if (!res.data.length) { showUploadError("CSV appears empty or has no valid rows."); hideProgress(); return; }
-      state.sheets    = [];
-      state.activeSheet = "";
-      state.rawHeaders = res.meta.fields || [];
-      state.rawRows    = res.data;
+      setParsedDataset({ headers: res.meta.fields || [], rows: res.data, fileName: file.name, fileSize: file.size });
       showProgress(100, "Done");
       setTimeout(() => { hideProgress(); goToMapping(); }, 300);
     },
@@ -339,23 +476,22 @@ function readExcel(file) {
       showProgress(60, "Parsing workbook…");
       const data  = new Uint8Array(e.target.result);
       const wb    = XLSX.read(data, { type: "array", cellDates: true });
-      state.sheets = wb.SheetNames;
+      let activeSheet;
 
       // If multiple sheets, show modal picker
       if (wb.SheetNames.length > 1) {
         const chosen = await promptSheetChoice(wb.SheetNames);
         if (!chosen) { hideProgress(); return; }
-        state.activeSheet = chosen;
+        activeSheet = chosen;
       } else {
-        state.activeSheet = wb.SheetNames[0];
+        activeSheet = wb.SheetNames[0];
       }
 
       showProgress(85, "Extracting rows…");
-      const ws   = wb.Sheets[state.activeSheet];
+      const ws   = wb.Sheets[activeSheet];
       const json = XLSX.utils.sheet_to_json(ws, { defval: "", raw: false });
       if (!json.length) { showUploadError("Selected sheet appears empty."); hideProgress(); return; }
-      state.rawHeaders = Object.keys(json[0]);
-      state.rawRows    = json;
+      setParsedDataset({ headers: Object.keys(json[0]), rows: json, fileName: file.name, fileSize: file.size, sheets: wb.SheetNames, activeSheet });
       showProgress(100, "Done");
       setTimeout(() => { hideProgress(); goToMapping(); }, 300);
     } catch (err) {
@@ -1676,6 +1812,7 @@ function clearUploadError() {
 function clearData() {
   state = { rawHeaders:[], rawRows:[], mapping:{}, rawData:[], filtered:[],
     dqReport:{}, fileName:"", fileSize:0, sheets:[], activeSheet:"",
+    activeDataSource:null,
     tableSort:{col:null,asc:true}, tableSearch:"", trendGran:"month" };
   Object.keys(charts).forEach(id => { charts[id].destroy(); delete charts[id]; });
   // Remove the shared KPI tooltip listener if it was set
@@ -2304,7 +2441,7 @@ function renderAll(persistFilters = false) {
    BOOT — EVENT LISTENERS
    ════════════════════════════════════════════════════════════════ */
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { state, buildPipeline, calculateTransactionMetrics };
+  module.exports = { state, buildPipeline, calculateTransactionMetrics, setParsedDataset };
 }
 
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", () => {
@@ -2371,8 +2508,7 @@ async function tryLoadDemoData() {
     state.fileSize = text.length;
     const parsed = Papa.parse(text.trim(), { header:true, skipEmptyLines:true, dynamicTyping:false, transformHeader:h=>h.trim() });
     if (!parsed.data.length) return;
-    state.rawHeaders = parsed.meta.fields || [];
-    state.rawRows    = parsed.data;
+    setParsedDataset({ headers: parsed.meta.fields || [], rows: parsed.data, fileName: state.fileName, fileSize: text.length });
     goToMapping();
   } catch (_) {
     // No demo data available — stay on upload screen
