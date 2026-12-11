@@ -8,6 +8,16 @@ Upload CSV / Excel → Auto-detect columns → KPIs, Charts, Insights, Forecasts
 
 > **No SalesPulse backend. Uploaded files stay in your browser; public Google Sheets are fetched directly from Google. No API keys are used by the browser connector.**
 
+## Universal Table Model
+
+Every accepted CSV, Excel worksheet, or public Google Sheet is represented by the same source-neutral table model before Sales-specific processing. The model stores dataset metadata (`datasetId`, name, source type, import time, dimensions, original filename, source metadata, and a reserved grain field), a schema, and immutable row snapshots indexed by source column.
+
+Schema columns keep their original name and source index, a normalized lookup name, a physical data type (`string`, `integer`, `decimal`, `date`, `boolean`, or `unknown`), an optional semantic type, and nullability. Semantic type is not guessed from numbers; for example, the system does not assume that a decimal is currency or a percentage. Raw cell values remain unchanged, while parallel cell states distinguish missing, null, empty string, invalid, zero, negative, and valid values.
+
+Structural checks cover empty datasets, missing/empty/duplicate headers, invalid rows, inconsistent array row widths, and blank-row warnings. No business column such as Revenue is required by the universal model. The existing Sales dashboard still requires a mapped Revenue column; when absent, its Sales KPIs are unavailable while the universal dataset remains accepted. The Sales adapter maps universal rows back to their original column names and passes them into the existing KPI pipeline.
+
+The current implementation holds one active table per import. Grain detection, joins, profiling, and non-Sales dashboards are future work; row count is not treated as transaction count.
+
 ---
 
 ## ✨ Feature Matrix
@@ -62,11 +72,13 @@ sales-dashboard/
 │
 ├── scripts/
 │   ├── syncSheets.js            ← Node.js Google Sheets → data/sheet.json sync script
-│   └── googleSheetsConnector.js ← Public Google Sheets browser connector
+│   ├── googleSheetsConnector.js ← Public Google Sheets browser connector
+│   └── universalTableModel.js   ← Source-neutral table contract and Sales adapter
 │
 ├── tests/
 │   ├── unit.test.js             ← Analytics unit tests (Jest + browser compatible)
 │   ├── googleSheetsConnector.test.js ← Connector and production pipeline integration tests
+│   ├── universalTableModel.test.js ← Universal model contract and ingestion regression tests
 │   └── test-runner.html         ← Browser test UI (no install required)
 │
 └── .github/

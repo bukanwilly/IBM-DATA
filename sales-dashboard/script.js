@@ -36,6 +36,10 @@
  */
 "use strict";
 
+const UniversalTableModel = typeof module !== "undefined" && module.exports
+  ? require("./scripts/universalTableModel")
+  : (typeof window !== "undefined" ? window.SalesPulseUniversalTableModel : null);
+
 /* ════════════════════════════════════════════════════════════════
    COLUMN SYNONYM MAP
    Key = internal role. Values = lowercase synonyms to match against.
@@ -101,6 +105,8 @@ const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov
 let state = {
   rawHeaders: [],       // original column names from file
   rawRows:    [],       // raw parsed rows (array of objects)
+  universalTable: null,
+  universalValidation: { valid: false, errors: [], warnings: [] },
   mapping:    {},       // role → column name (user-confirmed)
   rawData:    [],       // normalised, validated rows
   filtered:   [],       // active filtered slice (single source of truth)
@@ -312,9 +318,21 @@ function handleFile(file) {
   else readExcel(file);
 }
 
-function setParsedDataset({ headers, rows, fileName, fileSize = 0, sheets = [], activeSheet = "", source = null }) {
+function setParsedDataset({ headers, rows, fileName, fileSize = 0, sheets = [], activeSheet = "", source = null, sourceType = null }) {
   state.rawHeaders = headers;
   state.rawRows = rows;
+  const detectedSourceType = sourceType || source?.provider || (fileName === "sales_data.csv" ? "demo" : /\.csv$/i.test(fileName || "") ? "csv" : /\.(xlsx|xls)$/i.test(fileName || "") ? "excel" : "unknown");
+  const universalResult = UniversalTableModel ? UniversalTableModel.createUniversalTableModel({
+    headers,
+    rows,
+    datasetName: fileName,
+    sourceType: detectedSourceType,
+    importedAt: new Date().toISOString(),
+    originalFileName: detectedSourceType === "google_sheets" ? null : fileName,
+    sourceMetadata: source || (activeSheet ? { worksheetName: activeSheet } : null),
+  }) : { model: null, validation: { valid: false, errors: [{ code: "MODEL_UNAVAILABLE", message: "Universal table model failed to load." }], warnings: [] } };
+  state.universalTable = universalResult.model;
+  state.universalValidation = universalResult.validation;
   state.rawData = [];
   state.filtered = [];
   state.mapping = {};
@@ -680,9 +698,11 @@ function renderValidationWarnings() {
   if (!panel || !list) return;
 
   const warns = [];
+  (state.universalValidation?.errors || []).forEach(error => warns.push(`Dataset structure error: ${error.message}`));
+  (state.universalValidation?.warnings || []).forEach(warning => warns.push(warning.message));
   // Check required columns
   if (!state.mapping.date)    warns.push("Date column not mapped — trend charts will be unavailable.");
-  if (!state.mapping.revenue) warns.push("Revenue column not mapped — most KPIs will be unavailable.");
+  if (!state.mapping.revenue) warns.push("Revenue is not mapped. The dataset is retained in the Universal Table Model, but Sales KPIs and the Sales dashboard are unavailable.");
 
   // Sample data checks
   if (state.mapping.revenue) {
@@ -715,26 +735,44 @@ function renderMappingSummary() {
   if (!el) return;
   const mapped = Object.entries(state.mapping).filter(([,v])=>v).length;
   const note   = document.getElementById("mapping-note");
-  const canGen = !!state.mapping.revenue;
+  const canGen = !!state.mapping.revenue && !!state.universalTable;
 
   const btn = document.getElementById("btn-generate");
   if (btn) {
     btn.disabled = !canGen;
     btn.style.opacity = canGen ? "1" : ".5";
-    btn.title = canGen ? "" : "Revenue column is required to generate dashboard.";
+    btn.title = canGen ? "" : !state.universalTable ? "Resolve dataset structure errors before generating the Sales dashboard." : "Revenue is required only for the Sales dashboard; the dataset remains available in the universal table model.";
   }
-  if (note) note.textContent = canGen ? "" : "Revenue column must be mapped to generate dashboard.";
+  if (note) note.textContent = canGen ? "" : !state.universalTable ? "Fix dataset structure errors to continue." : "Universal dataset accepted. Map Revenue to use the Sales dashboard.";
 
-  el.innerHTML = `<strong>${mapped}</strong> of ${Object.keys(SYNONYMS).length} columns mapped · <strong>${state.rawRows.length.toLocaleString()}</strong> rows will be analysed`;
+  const dataStatus = state.mapping.revenue ? "rows ready for Sales analytics" : "rows accepted in the universal table";
+  el.innerHTML = `<strong>${mapped}</strong> of ${Object.keys(SYNONYMS).length} Sales columns mapped · <strong>${state.universalTable?.rowCount ?? state.rawRows.length}</strong> ${dataStatus}`;
 }
 
 /* ════════════════════════════════════════════════════════════════
    DATA PIPELINE: validate & normalise → rawData
    ════════════════════════════════════════════════════════════════ */
 function buildPipeline() {
+  if (!state.mapping.revenue || (state.universalValidation?.errors || []).length) {
+    state.rawData = [];
+    state.filtered = [];
+    state.dqReport = {
+      fileName: state.fileName,
+      totalRows: state.universalTable?.rowCount || state.rawRows.length,
+      validRows: 0,
+      invalidRows: 0,
+      status: state.universalTable ? "unavailable" : "fail",
+      reason: state.universalTable ? "Revenue is required only by the Sales Analytics pipeline." : "Universal table structure is invalid.",
+    };
+    return;
+  }
+  const salesRowCount = state.universalTable?.rowCount ?? state.rawRows.length;
+  const salesRowAt = index => state.universalTable
+    ? UniversalTableModel.toSalesAnalyticsRow(state.universalTable, index)
+    : state.rawRows[index]; // Backward-compatible path for legacy callers that set state directly.
   const dq = {
     fileName: state.fileName,
-    totalRows: state.rawRows.length,
+    totalRows: salesRowCount,
     validRows: 0,
     invalidRows: 0,
     invalidDetails: [],
@@ -752,7 +790,7 @@ function buildPipeline() {
 
   // Detect discount scale
   if (state.mapping.discount) {
-    const vals = state.rawRows.slice(0,100)
+    const vals = Array.from({ length: Math.min(100, salesRowCount) }, (_, index) => salesRowAt(index))
       .map(r=>parseFloat(String(r[state.mapping.discount]||"").replace(/,/g,"")))
       .filter(v=>!isNaN(v));
     if (vals.length && Math.max(...vals) <= 1.0) dq.discountScale = "0-1";
@@ -761,7 +799,8 @@ function buildPipeline() {
   const seen  = new Set();
   const valid = [];
 
-  state.rawRows.forEach((raw, idx) => {
+  for (let idx = 0; idx < salesRowCount; idx++) {
+    const raw = salesRowAt(idx);
     const rowNum = idx + 2;
     const errs   = [];
 
@@ -783,7 +822,7 @@ function buildPipeline() {
     if (errs.length) {
       dq.invalidRows++;
       if (dq.invalidDetails.length < 5) dq.invalidDetails.push({ rowNum, errs });
-      return;
+      continue;
     }
 
     // Optionals
@@ -824,13 +863,13 @@ function buildPipeline() {
       _seg:    state.mapping.segment     ? String(raw[state.mapping.segment]||"Unknown").trim()     : null,
       _pay:    state.mapping.payment     ? String(raw[state.mapping.payment]||"Unknown").trim()     : null,
       _cust:   state.mapping.customer_id ? String(raw[state.mapping.customer_id]||"Unknown").trim() : null,
-      _rawRow: raw,
+      _rawRow: state.universalTable ? state.rawRows[idx] : raw,
     };
     valid.push(norm);
 
     if (!dq.dateMin || dateObj < dq.dateMin) dq.dateMin = dateObj;
     if (!dq.dateMax || dateObj > dq.dateMax) dq.dateMax = dateObj;
-  });
+  }
 
   dq.validRows = valid.length;
   const hasTxn = !!state.mapping.transactions, hasOrderId = !!state.mapping.order_id;
@@ -1810,11 +1849,33 @@ function clearUploadError() {
    CLEAR DATA
    ════════════════════════════════════════════════════════════════ */
 function clearData() {
-  state = { rawHeaders:[], rawRows:[], mapping:{}, rawData:[], filtered:[],
+  state = { rawHeaders:[], rawRows:[], universalTable:null, universalValidation:{ valid:false, errors:[], warnings:[] }, mapping:{}, rawData:[], filtered:[],
     dqReport:{}, fileName:"", fileSize:0, sheets:[], activeSheet:"",
     activeDataSource:null,
     tableSort:{col:null,asc:true}, tableSearch:"", trendGran:"month" };
   Object.keys(charts).forEach(id => { charts[id].destroy(); delete charts[id]; });
+  clearFilterState();
+  [
+    "filter-controls", "active-filter-badges", "filter-row-count", "kpi-row",
+    "insight-cards", "smart-alerts", "rec-cards", "detail-table-wrap",
+    "table-count-label", "dq-stats", "dq-mapping", "forecast-summary",
+    "cohort-table-wrap", "basket-table-wrap",
+  ].forEach(id => {
+    const element = document.getElementById(id);
+    if (element) element.replaceChildren();
+  });
+  const scope = document.getElementById("topbar-scope");
+  if (scope) { scope.textContent = ""; scope.style.display = "none"; }
+  const search = document.getElementById("table-search");
+  if (search) search.value = "";
+  const fileInput = document.getElementById("file-input");
+  if (fileInput) fileInput.value = "";
+  const granularity = document.getElementById("trend-gran");
+  if (granularity) granularity.value = "month";
+  ["basket-unavail", "cohort-unavail"].forEach(id => {
+    const element = document.getElementById(id);
+    if (element) element.style.display = "none";
+  });
   // Remove the shared KPI tooltip listener if it was set
   const kpiRow = document.getElementById("kpi-row");
   if (kpiRow && kpiRow._docClickHandler) {
@@ -1857,7 +1918,7 @@ function renderForecast() {
   const summaryEl= document.getElementById("forecast-summary");
   const wrapEl   = document.getElementById("wrap-forecast");
 
-  if (!canvas || !colExists("date")) {
+  if (!colExists("date")) {
     if (wrapEl) wrapEl.innerHTML = `<div class="feature-unavailable">Forecast requires the <strong>date</strong> column to be mapped.</div>`;
     if (summaryEl) summaryEl.innerHTML = "";
     return;
@@ -2441,7 +2502,7 @@ function renderAll(persistFilters = false) {
    BOOT — EVENT LISTENERS
    ════════════════════════════════════════════════════════════════ */
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { state, buildPipeline, calculateTransactionMetrics, setParsedDataset };
+  module.exports = { state, buildPipeline, calculateTransactionMetrics, setParsedDataset, UniversalTableModel };
 }
 
 if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", () => {
@@ -2508,7 +2569,7 @@ async function tryLoadDemoData() {
     state.fileSize = text.length;
     const parsed = Papa.parse(text.trim(), { header:true, skipEmptyLines:true, dynamicTyping:false, transformHeader:h=>h.trim() });
     if (!parsed.data.length) return;
-    setParsedDataset({ headers: parsed.meta.fields || [], rows: parsed.data, fileName: state.fileName, fileSize: text.length });
+    setParsedDataset({ headers: parsed.meta.fields || [], rows: parsed.data, fileName: state.fileName, fileSize: text.length, sourceType: "demo" });
     goToMapping();
   } catch (_) {
     // No demo data available — stay on upload screen

@@ -126,6 +126,10 @@ Copy the link with Google Sheets' **Share** button, set access to **Anyone with 
 
 The connector fetches the public CSV export directly from Google in the browser; data is not sent to a SalesPulse backend. It uses the first worksheet when the URL has no tab `gid`; browser CORS or sharing settings may still block access. It is separate from the scheduled GitHub Actions sync, whose service-account key stays in GitHub Actions Secrets.
 
+## Universal Table Model
+
+CSV, Excel, and the public Google Sheets connector now feed a shared source-neutral table representation. It records dataset and source metadata, original and normalized column names, physical column types separately from optional semantic types, source indexes, nullability, immutable row snapshots, and cell states for missing, null, empty, invalid, zero, negative, and valid values. Revenue is not required to create this model. The existing Sales Analytics engine uses a compatibility adapter; without mapped Revenue, Sales KPIs are unavailable but the universal dataset remains accepted. Grain detection, joins, profiling, and non-Sales dashboards are not part of this sprint.
+
 ## 🌐 Publishing to GitHub Pages
 
 ### Automatic (recommended)
