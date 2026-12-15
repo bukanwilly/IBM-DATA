@@ -46,8 +46,9 @@ const AnalysisSetup = typeof module !== "undefined" && module.exports
 /* ════════════════════════════════════════════════════════════════
    COLUMN SYNONYM MAP
    Key = internal role. Values = lowercase synonyms to match against.
-   ════════════════════════════════════════════════════════════════ */
+   ═════════════════════════════════════════════════════════════════ */
 const SYNONYMS = {
+  // Sales
   date:        ["date","tanggal","order date","transaction date","sale date","tgl","invoice date","order_date","tanggal_transaksi","trans date","order date","date de vente"],
   revenue:     ["revenue","sales","total sales","amount","total","gross sales","net sales","pendapatan","total revenue","penjualan","sales amount","gross revenue","nilai penjualan"],
   transactions:["transactions","orders","order count","txn","transaction count","jumlah transaksi","num orders","qty orders","order qty","num transactions"],
@@ -64,6 +65,25 @@ const SYNONYMS = {
   payment:     ["payment","payment method","payment type","cara bayar","metode pembayaran"],
   order_id:    ["order id","transaction id","invoice id","order_id","txn_id","id transaksi","id pesanan","receipt","bill no"],
   customer_id: ["customer id","client id","customer_id","pelanggan id","cust id","id pelanggan"],
+  // Marketing
+  impressions: ["impressions","impression","impr","views","view count","tayangan","impression count"],
+  clicks:      ["clicks","click","ctr","click through","clickthrough","klik"],
+  conversions: ["conversions","conversion","leads","acquisitions","konversi","lead"],
+  spend:       ["spend","ad spend","media cost","cost","budget","biaya iklan","media_cost","ad_cost"],
+  ctr:         ["ctr","click through rate","click_through_rate"],
+  cvr:         ["cvr","conversion rate","conversion_rate"],
+  cpa:         ["cpa","cost per acquisition","cost_per_acquisition"],
+  campaign:    ["campaign","campaign name","ad group","ad_group","kampanye","adgroup"],
+  // Content
+  views:       ["views","view","view count","reach","tayangan","impressions","impression"],
+  reach:       ["reach","unique views","unique viewers","jangkauan"],
+  likes:       ["likes","like","reactions","suka"],
+  comments:    ["comments","comment","replies","komentar"],
+  shares:      ["shares","share","retweets","shares count","bagikan"],
+  engagement:  ["engagement","interactions","interaksi"],
+  engagement_rate: ["engagement rate","engagement_rate","er"],
+  content:     ["content","title","headline","article","post","artikel","konten","content name"],
+  platform:    ["platform","channel","publisher","platform_name","platform name","saluran"],
 };
 
 /* Internal role → display label + KPI metadata */
@@ -84,6 +104,25 @@ const ROLE_META = {
   payment:     { label: "Payment",      kpi: false, required: false, icon: "", color: "#64748b" },
   order_id:    { label: "Order ID",     kpi: false, required: false, icon: "", color: "#64748b" },
   customer_id: { label: "Customer ID",  kpi: false, required: false, icon: "", color: "#64748b" },
+  // Marketing
+  impressions: { label: "Impressions",  kpi: true,  required: false, icon: "&#128247;", color: "#7c3aed" },
+  clicks:      { label: "Clicks",       kpi: true,  required: false, icon: "&#128248;", color: "#d97706" },
+  conversions: { label: "Conversions",  kpi: true,  required: false, icon: "&#9989;", color: "#16a34a" },
+  spend:       { label: "Ad Spend",     kpi: true,  required: false, icon: "&#128176;", color: "#e11d48" },
+  ctr:         { label: "CTR",          kpi: true,  required: false, icon: "", color: "#0284c7" },
+  cvr:         { label: "CVR",          kpi: true,  required: false, icon: "", color: "#e11d48" },
+  cpa:         { label: "CPA",          kpi: true,  required: false, icon: "", color: "#64748b" },
+  campaign:    { label: "Campaign",     kpi: false, required: false, icon: "", color: "#64748b" },
+  // Content
+  views:       { label: "Views",        kpi: true,  required: false, icon: "&#128065;", color: "#2563eb" },
+  reach:       { label: "Reach",        kpi: true,  required: false, icon: "&#128250;", color: "#d97706" },
+  likes:       { label: "Likes",        kpi: true,  required: false, icon: "&#128077;", color: "#e11d48" },
+  comments:    { label: "Comments",     kpi: true,  required: false, icon: "&#128172;", color: "#0284c7" },
+  shares:      { label: "Shares",       kpi: true,  required: false, icon: "&#128257;", color: "#16a34a" },
+  engagement:  { label: "Engagement",   kpi: true,  required: false, icon: "&#128170;", color: "#7c3aed" },
+  engagement_rate: { label: "Engagement Rate", kpi: true, required: false, icon: "", color: "#0d9488" },
+  content:     { label: "Content",      kpi: false, required: false, icon: "", color: "#64748b" },
+  platform:    { label: "Platform",     kpi: false, required: false, icon: "", color: "#64748b" },
 };
 
 const KPI_DEFS = {
@@ -651,6 +690,14 @@ function goToMapping() {
     fi.textContent = `${esc(state.fileName)}  ·  ${state.rawRows.length.toLocaleString()} rows  ·  ${state.rawHeaders.length} columns  ·  ${size} KB${state.activeSheet ? "  · Sheet: "+state.activeSheet : ""}`;
   }
 
+  // Use AnalysisSetup to detect domain and suggest profile
+  if (state.universalTable && AnalysisSetup) {
+    const detected = AnalysisSetup.detectDomain(state.universalTable);
+    state.detectedDomain = detected.domain;
+    const profile = AnalysisSetup.suggestProfile(state.universalTable, detected.domain);
+    state.analysisProfile = profile;
+  }
+
   renderPreviewTable();
   renderMappingGrid(confidence);
   renderValidationWarnings();
@@ -680,16 +727,55 @@ function renderPreviewTable() {
   wrap.innerHTML = html;
 }
 
+function getDomainRoles() {
+  const domain = state.detectedDomain || "sales";
+  if (AnalysisSetup && AnalysisSetup.DOMAIN_SIGNALS) {
+    const config = AnalysisSetup.DOMAIN_SIGNALS[domain];
+    if (config) {
+      // Build roles from metricRoles and signals
+      const roles = ["date", ...config.metricRoles];
+      // Add dimension roles from signals
+      Object.values(config.signals).flat().forEach(signal => {
+        if (!roles.includes(signal)) roles.push(signal);
+      });
+      return [...new Set(roles)]; // deduplicate
+    }
+  }
+  // Fallback to Sales roles
+  return Object.keys(SYNONYMS);
+}
+
+function getDomainSynonyms() {
+  const domain = state.detectedDomain || "sales";
+  if (AnalysisSetup && AnalysisSetup.DOMAIN_SIGNALS) {
+    const config = AnalysisSetup.DOMAIN_SIGNALS[domain];
+    if (config) {
+      const synonyms = { date: SYNONYMS.date }; // always include date
+      // Add metric synonyms
+      config.metricRoles.forEach(role => {
+        synonyms[role] = [role]; // will be matched by AnalysisSetup's normalize
+      });
+      // Add signal synonyms
+      Object.entries(config.signals).forEach(([role, aliases]) => {
+        synonyms[role] = aliases;
+      });
+      return synonyms;
+    }
+  }
+  return SYNONYMS;
+}
+
 function renderMappingGrid(confidence) {
   const grid = document.getElementById("mapping-grid");
   if (!grid) return;
 
-  const allRoles = Object.keys(SYNONYMS);
+  const domainRoles = getDomainRoles();
+  const domainSynonyms = getDomainSynonyms();
   const opts = ["(not used)", ...state.rawHeaders];
 
   let html = "";
-  allRoles.forEach(role => {
-    const meta = ROLE_META[role] || {};
+  domainRoles.forEach(role => {
+    const meta = ROLE_META[role] || { label: role, kpi: false, required: false, icon: "", color: "#64748b" };
     const currentCol = state.mapping[role] || "";
     const conf = confidence[role] || "none";
     const confLabel = conf === "high" ? "Detected" : conf === "medium" ? "Possible" : "Not found";
@@ -731,20 +817,33 @@ function renderValidationWarnings() {
   const list  = document.getElementById("validation-list");
   if (!panel || !list) return;
 
+  const domain = state.detectedDomain || "sales";
+  const profile = state.analysisProfile || (AnalysisSetup ? AnalysisSetup.suggestProfile(state.universalTable, domain) : null);
+  const requiresMetric = profile ? !profile.requiresSalesRevenue : domain !== "sales";
+
   const warns = [];
   (state.universalValidation?.errors || []).forEach(error => warns.push(`Dataset structure error: ${error.message}`));
   (state.universalValidation?.warnings || []).forEach(warning => warns.push(warning.message));
   // Check required columns
   if (!state.mapping.date)    warns.push("Date column not mapped — trend charts will be unavailable.");
-  if (!state.mapping.revenue) warns.push("Revenue is not mapped. The dataset is retained in the Universal Table Model, but Sales KPIs and the Sales dashboard are unavailable.");
-
-  // Sample data checks
-  if (state.mapping.revenue) {
-    const col = state.mapping.revenue;
-    let badCount = 0;
-    state.rawRows.slice(0,100).forEach(r => { if (isNaN(parseFloat(String(r[col]||"").replace(/,/g,"")))) badCount++; });
-    if (badCount > 5) warns.push(`Revenue column has ${badCount} non-numeric values in first 100 rows.`);
+  
+  // Check for at least one metric column mapped (domain-appropriate)
+  const metricRoles = profile?.metrics?.map(m => m.name) || (domain === "sales" ? ["revenue"] : []);
+  const hasMetric = metricRoles.some(role => state.mapping[role]);
+  if (!hasMetric && metricRoles.length > 0) {
+    const metricLabels = metricRoles.map(r => ROLE_META[r]?.label || r).join(", ");
+    warns.push(`${domain === "sales" ? "Revenue" : "Primary metric"} column not mapped (expected: ${metricLabels}). The dataset is retained in the Universal Table Model, but ${domain} dashboard will be unavailable.`);
   }
+
+  // Sample data checks for mapped metrics
+  metricRoles.forEach(role => {
+    if (state.mapping[role]) {
+      const col = state.mapping[role];
+      let badCount = 0;
+      state.rawRows.slice(0,100).forEach(r => { if (isNaN(parseFloat(String(r[col]||"").replace(/,/g,"")))) badCount++; });
+      if (badCount > 5) warns.push(`${ROLE_META[role]?.label || role} column has ${badCount} non-numeric values in first 100 rows.`);
+    }
+  });
   if (state.mapping.date) {
     const col = state.mapping.date;
     let badDate = 0;
@@ -767,20 +866,26 @@ function renderValidationWarnings() {
 function renderMappingSummary() {
   const el = document.getElementById("mapping-summary");
   if (!el) return;
+  const domain = state.detectedDomain || "sales";
+  const profile = state.analysisProfile || (AnalysisSetup ? AnalysisSetup.suggestProfile(state.universalTable, domain) : null);
+  const metricRoles = profile?.metrics?.map(m => m.name) || (domain === "sales" ? ["revenue"] : []);
+  const hasMetric = metricRoles.some(role => state.mapping[role]);
+  const canGen = hasMetric && !!state.universalTable;
+
   const mapped = Object.entries(state.mapping).filter(([,v])=>v).length;
   const note   = document.getElementById("mapping-note");
-  const canGen = !!state.mapping.revenue && !!state.universalTable;
+  const domainRoles = getDomainRoles();
 
   const btn = document.getElementById("btn-generate");
   if (btn) {
     btn.disabled = !canGen;
     btn.style.opacity = canGen ? "1" : ".5";
-    btn.title = canGen ? "" : !state.universalTable ? "Resolve dataset structure errors before generating the Sales dashboard." : "Revenue is required only for the Sales dashboard; the dataset remains available in the universal table model.";
+    btn.title = canGen ? "" : !state.universalTable ? "Resolve dataset structure errors before generating the dashboard." : `Map a ${domain} metric column to generate the ${domain} dashboard.`;
   }
-  if (note) note.textContent = canGen ? "" : !state.universalTable ? "Fix dataset structure errors to continue." : "Universal dataset accepted. Map Revenue to use the Sales dashboard.";
+  if (note) note.textContent = canGen ? "" : !state.universalTable ? "Fix dataset structure errors to continue." : `Universal dataset accepted. Map a ${domain} metric column to use the dashboard.`;
 
-  const dataStatus = state.mapping.revenue ? "rows ready for Sales analytics" : "rows accepted in the universal table";
-  el.innerHTML = `<strong>${mapped}</strong> of ${Object.keys(SYNONYMS).length} Sales columns mapped · <strong>${state.universalTable?.rowCount ?? state.rawRows.length}</strong> ${dataStatus}`;
+  const dataStatus = hasMetric ? `rows ready for ${domain} analytics` : "rows accepted in the universal table";
+  el.innerHTML = `<strong>${mapped}</strong> of ${domainRoles.length} ${domain} columns mapped · <strong>${state.universalTable?.rowCount ?? state.rawRows.length}</strong> ${dataStatus}`;
 }
 
 function renderAnalysisSetup() {
