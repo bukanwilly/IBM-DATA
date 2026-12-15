@@ -1010,10 +1010,11 @@ function generateDashboard() {
   buildFilters();
   showScreen("dashboard-screen");
 
+  // Route to domain-specific renderer
+  const domain = state.analysisSetup?.domain || "sales";
+
   // Restore persisted filter selection (URL params or localStorage) now that
   // filter <select> elements have been built into the DOM by buildFilters().
-  // If restoration succeeds, applyFilters() re-slices rawData → filtered.
-  // If nothing to restore, filtered is already = [...rawData] from buildPipeline.
   const hadSaved = (() => {
     let raw = window.location.search.slice(1);
     if (!raw) { try { raw = localStorage.getItem("sp-filters") || ""; } catch (_) {} }
@@ -1023,7 +1024,13 @@ function generateDashboard() {
     restoreFilterState();
     applyFilters(); // re-slices filtered and calls renderAll(true) internally
   } else {
-    renderAll(); // initial render — no user-driven filter change, don't persist
+    if (domain === "marketing") {
+      renderMarketingDashboard();
+    } else if (domain === "content") {
+      renderContentDashboard();
+    } else {
+      renderAll(); // sales domain
+    }
   }
 }
 
@@ -2558,7 +2565,798 @@ function attachChartClickHandlers() {
 }
 
 /* ════════════════════════════════════════════════════════════════
-   RENDER ALL (single pipeline, single call)
+   GENERIC DOMAIN-AGNOSTIC UTILITIES (Phase 3 Dynamic Analytics)
+   ════════════════════════════════════════════════════════════════ */
+
+function getAnalysisMetricKey() {
+  const setup = state.analysisSetup;
+  if (!setup?.metricColumn) return null;
+  const norm = setup.metricColumn.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  return "_" + norm;
+}
+
+function getAnalysisDateKey() {
+  const setup = state.analysisSetup;
+  if (!setup?.dateColumn) return null;
+  const norm = setup.dateColumn.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  return "_" + norm;
+}
+
+function getAnalysisBreakdownKey() {
+  const setup = state.analysisSetup;
+  if (!setup?.breakdownColumn) return null;
+  const norm = setup.breakdownColumn.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  return "_" + norm;
+}
+
+function sumMetric(arr, metricKey) {
+  return arr.reduce((s, r) => s + (Number.isFinite(r[metricKey]) ? r[metricKey] : 0), 0);
+}
+
+function avgMetric(arr, metricKey) {
+  const vals = arr.map(r => r[metricKey]).filter(Number.isFinite);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+}
+
+function groupByMetric(arr, breakdownKey, metricKey) {
+  return arr.reduce((acc, r) => {
+    const key = r[breakdownKey] || "Unknown";
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(r);
+    return acc;
+  }, {});
+}
+
+function getSortedBreakdowns(groups, metricKey, limit = 10) {
+  return Object.keys(groups)
+    .sort((a, b) => sumMetric(groups[b], metricKey) - sumMetric(groups[a], metricKey))
+    .slice(0, limit);
+}
+
+function buildTimeBuckets(arr, dateKey, granularity = "month") {
+  const groups = {};
+  arr.forEach(r => {
+    const d = r[dateKey];
+    if (!d) return;
+    let key;
+    if (granularity === "month") key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    else if (granularity === "quarter") key = `${d.getFullYear()}-Q${Math.floor(d.getMonth() / 3) + 1}`;
+    else {
+      const jan1 = new Date(d.getFullYear(), 0, 1);
+      const w = Math.ceil(((d - jan1) / 86400000 + jan1.getDay() + 1) / 7);
+      key = `${d.getFullYear()}-W${String(w).padStart(2, "0")}`;
+    }
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(r);
+  });
+  return groups;
+}
+
+/* ════════════════════════════════════════════════════════════════
+   MARKETING DASHBOARD — KPIs
+   ════════════════════════════════════════════════════════════════ */
+
+function renderMarketingKPIs(metricKey, dateKey, breakdownKey) {
+  const row = document.getElementById("kpi-row");
+  if (!row) return;
+  row.innerHTML = "";
+
+  const f = state.filtered;
+  if (!f.length) {
+    row.innerHTML = '<div style="color:var(--text-3);font-size:13px;padding:8px;">No data for current filters.</div>';
+    return;
+  }
+
+  const totalMetric = sumMetric(f, metricKey);
+  const avgMetricVal = avgMetric(f, metricKey);
+
+  const [h1, h2] = splitHalves(f);
+  const hasSplit = h1.length > 0 && h2.length > 0;
+  const growth = hasSplit ? pctChange(sumMetric(h2, metricKey), sumMetric(h1, metricKey)) : null;
+
+  const metricLabel = state.analysisSetup?.suggestedKpis?.[0] || "Primary Metric";
+
+  const hasImpressions = f.some(r => r._impressions !== undefined && r._impressions !== null);
+  const hasClicks = f.some(r => r._clicks !== undefined && r._clicks !== null);
+  const hasConversions = f.some(r => r._conversions !== undefined && r._conversions !== null);
+  const hasSpend = f.some(r => r._spend !== undefined && r._spend !== null);
+
+  const MKPIS = [
+    { id: "kpi-metric", label: `Total ${metricLabel}`, val: fmtNum(totalMetric), deltaVal: growth, color: "#2563eb" },
+    { id: "kpi-avg", label: `Avg ${metricLabel}`, val: fmtNum(avgMetricVal), color: "#0d9488" },
+  ];
+
+  if (hasImpressions) MKPIS.push({ id: "kpi-imp", label: "Impressions", val: fmtNum(sumMetric(f, "_impressions")), color: "#7c3aed" });
+  if (hasClicks) MKPIS.push({ id: "kpi-clicks", label: "Clicks", val: fmtNum(sumMetric(f, "_clicks")), color: "#d97706" });
+  if (hasConversions) MKPIS.push({ id: "kpi-conv", label: "Conversions", val: fmtNum(sumMetric(f, "_conversions")), color: "#16a34a" });
+  if (hasSpend) MKPIS.push({ id: "kpi-spend", label: "Ad Spend", val: fmtCurrency(sumMetric(f, "_spend")), color: "#e11d48" });
+  if (hasImpressions && hasClicks) {
+    const ctr = sumMetric(f, "_impressions") > 0 ? (sumMetric(f, "_clicks") / sumMetric(f, "_impressions") * 100).toFixed(2) : "N/A";
+    MKPIS.push({ id: "kpi-ctr", label: "CTR", val: ctr !== "N/A" ? ctr + "%" : "N/A", color: "#0284c7" });
+  }
+  if (hasClicks && hasConversions) {
+    const cvr = sumMetric(f, "_clicks") > 0 ? (sumMetric(f, "_conversions") / sumMetric(f, "_clicks") * 100).toFixed(2) : "N/A";
+    MKPIS.push({ id: "kpi-cvr", label: "CVR", val: cvr !== "N/A" ? cvr + "%" : "N/A", color: "#e11d48" });
+  }
+  if (hasSpend && hasConversions) {
+    const cpa = sumMetric(f, "_conversions") > 0 ? (sumMetric(f, "_spend") / sumMetric(f, "_conversions")).toFixed(0) : "N/A";
+    MKPIS.push({ id: "kpi-cpa", label: "CPA", val: cpa !== "N/A" ? "IDR " + cpa : "N/A", color: "#64748b" });
+  }
+
+  MKPIS.forEach(kpi => {
+    const card = document.createElement("div");
+    card.className = "kpi-card";
+    card.id = kpi.id;
+    card.style.borderTopColor = kpi.color;
+    card.setAttribute("role", "listitem");
+
+    let deltaHtml = "";
+    if (kpi.deltaVal !== null && kpi.deltaVal !== undefined && isFinite(kpi.deltaVal)) {
+      const up = kpi.deltaVal > 0;
+      const arrow = up ? "▲ +" : "▼ ";
+      deltaHtml = `<span class="kpi-card-delta ${up ? "pos" : "neg"}">${esc(arrow)}${Math.abs(kpi.deltaVal).toFixed(1)}% H1→H2</span>`;
+    }
+
+    card.innerHTML = `
+      <div class="kpi-card-label">${esc(kpi.label)}</div>
+      <div class="kpi-card-value">${esc(kpi.val)}</div>
+      ${deltaHtml}
+    `;
+    row.appendChild(card);
+  });
+}
+
+/* ════════════════════════════════════════════════════════════════
+   MARKETING DASHBOARD — INSIGHTS
+   ════════════════════════════════════════════════════════════════ */
+
+function renderMarketingInsights(metricKey, dateKey, breakdownKey) {
+  const container = document.getElementById("insight-cards");
+  const alertBox = document.getElementById("smart-alerts");
+  if (!container) return;
+  container.innerHTML = "";
+  if (alertBox) { alertBox.innerHTML = ""; alertBox.style.display = "none"; }
+
+  const f = state.filtered;
+  if (!f.length) {
+    container.innerHTML = `<div class="insight-card ic-neutral"><div class="insight-headline">No data for current filters</div><div class="insight-evidence">Reset filters to restore data.</div></div>`;
+    return;
+  }
+
+  const totalMetric = sumMetric(f, metricKey);
+  const [h1, h2] = splitHalves(f);
+  const hasSplit = h1.length > 0 && h2.length > 0;
+  const growth = hasSplit ? pctChange(sumMetric(h2, metricKey), sumMetric(h1, metricKey)) : null;
+
+  const groups = breakdownKey ? groupByMetric(f, breakdownKey, metricKey) : {};
+  const sorted = getSortedBreakdowns(groups, metricKey);
+  const topBreakdown = sorted[0];
+
+  const hasImpressions = f.some(r => r._impressions !== undefined && r._impressions !== null);
+  const hasClicks = f.some(r => r._clicks !== undefined && r._clicks !== null);
+  const hasConversions = f.some(r => r._conversions !== undefined && r._conversions !== null);
+
+  const insights = [];
+
+  if (growth !== null) {
+    const cls = growth >= 5 ? "ic-good" : growth >= 0 ? "ic-info" : "ic-risk";
+    insights.push({
+      cls, headline: `${metricLabel} ${growth >= 0 ? "+" : ""}${growth.toFixed(1)}% (H1→H2)`,
+      evidence: `H1: ${fmtNum(sumMetric(h1, metricKey))} → H2: ${fmtNum(sumMetric(h2, metricKey))}`,
+      action: growth < 0 ? "Investigate funnel drop-offs by channel and campaign." : "Scale winning campaigns; reallocate budget to top performers.",
+      conf: Math.abs(growth) > 5 ? "high" : "medium",
+    });
+  }
+
+  if (topBreakdown && totalMetric > 0) {
+    const share = (sumMetric(groups[topBreakdown], metricKey) / totalMetric * 100).toFixed(1);
+    const cls = parseFloat(share) > 60 ? "ic-warn" : "ic-info";
+    insights.push({
+      cls, headline: `${topBreakdown} drives ${share}% of ${metricLabel.toLowerCase()}`,
+      evidence: `${topBreakdown}: ${fmtNum(sumMetric(groups[topBreakdown], metricKey))} of ${fmtNum(totalMetric)} total.`,
+      action: parseFloat(share) > 60 ? "High concentration risk. Diversify across channels/campaigns." : "Monitor mix. Test new channels to reduce dependency.",
+      conf: "high",
+    });
+  }
+
+  if (hasImpressions && hasClicks) {
+    const ctr = sumMetric(f, "_impressions") > 0 ? sumMetric(f, "_clicks") / sumMetric(f, "_impressions") * 100 : 0;
+    if (ctr < 1) {
+      insights.push({
+        cls: "ic-risk", headline: `Low CTR: ${ctr.toFixed(2)}%`,
+        evidence: `Clicks ${fmtNum(sumMetric(f, "_clicks"))} / Impressions ${fmtNum(sumMetric(f, "_impressions"))}`,
+        action: "Improve ad creative, targeting, or placement. A/B test headlines and CTAs.",
+        conf: "high",
+      });
+    }
+  }
+
+  if (hasClicks && hasConversions) {
+    const cvr = sumMetric(f, "_clicks") > 0 ? sumMetric(f, "_conversions") / sumMetric(f, "_clicks") * 100 : 0;
+    if (cvr < 2) {
+      insights.push({
+        cls: "ic-risk", headline: `Low CVR: ${cvr.toFixed(2)}%`,
+        evidence: `Conversions ${fmtNum(sumMetric(f, "_conversions"))} / Clicks ${fmtNum(sumMetric(f, "_clicks"))}`,
+        action: "Optimize landing page, form friction, offer clarity. Check page load speed.",
+        conf: "high",
+      });
+    }
+  }
+
+  const top5 = insights.slice(0, 5);
+  top5.forEach(ins => {
+    const confClass = ins.conf === "high" ? "conf-badge-high" : ins.conf === "medium" ? "conf-badge-medium" : "conf-badge-low";
+    const card = document.createElement("div");
+    card.className = `insight-card ${ins.cls}`;
+    const titleEl = document.createElement("div");
+    titleEl.className = "insight-headline";
+    titleEl.textContent = ins.headline;
+    const evEl = document.createElement("div");
+    evEl.className = "insight-evidence";
+    evEl.textContent = ins.evidence;
+    const actEl = document.createElement("div");
+    actEl.className = "insight-action";
+    actEl.innerHTML = `&#8594; ${esc(ins.action)}`;
+    const confEl = document.createElement("span");
+    confEl.className = `insight-conf ${confClass}`;
+    confEl.textContent = `Confidence: ${ins.conf}`;
+    card.appendChild(titleEl);
+    card.appendChild(evEl);
+    card.appendChild(actEl);
+    card.appendChild(confEl);
+    container.appendChild(card);
+  });
+
+  if (!top5.length) {
+    container.innerHTML = `<div class="insight-card ic-neutral"><div class="insight-headline">Insufficient data for insights</div><div class="insight-evidence">Map more columns or expand filters to enable insights.</div></div>`;
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   MARKETING DASHBOARD — CHARTS
+   ════════════════════════════════════════════════════════════════ */
+
+function renderMarketingCharts(metricKey, dateKey, breakdownKey) {
+  destroyChart("marketing-trend");
+  destroyChart("marketing-breakdown");
+  destroyChart("marketing-funnel");
+
+  // Trend chart
+  if (dateKey) {
+    const canvas = document.getElementById("chart-marketing-trend");
+    const wrap = document.getElementById("wrap-marketing-trend");
+    if (canvas && wrap) {
+      wrap.style.display = "";
+      const buckets = buildTimeBuckets(state.filtered, dateKey, "month");
+      const labels = Object.keys(buckets).sort();
+      const data = labels.map(k => sumMetric(buckets[k], metricKey));
+      if (labels.length) {
+        new Chart(canvas.getContext("2d"), {
+          type: "line",
+          data: { labels, datasets: [{ label: metricLabel, data, borderColor: PAL[0], backgroundColor: "rgba(37,99,235,.1)", tension: .35, fill: true, pointRadius: 3 }] },
+          options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } }, scales: { y: { title: { display: true, text: metricLabel } } } }
+        });
+      }
+    }
+  }
+
+  // Breakdown chart
+  if (breakdownKey) {
+    const canvas = document.getElementById("chart-marketing-breakdown");
+    const wrap = document.getElementById("wrap-marketing-breakdown");
+    if (canvas && wrap) {
+      wrap.style.display = "";
+      const groups = groupByMetric(state.filtered, breakdownKey, metricKey);
+      const sorted = getSortedBreakdowns(groups, metricKey);
+      const labels = sorted;
+      const data = sorted.map(k => sumMetric(groups[k], metricKey));
+      if (labels.length) {
+        new Chart(canvas.getContext("2d"), {
+          type: "doughnut",
+          data: { labels, datasets: [{ data, backgroundColor: PAL, borderWidth: 2 }] },
+          options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { position: "bottom" } } }
+        });
+      }
+    }
+  }
+
+  // Funnel chart
+  const canvasFunnel = document.getElementById("chart-marketing-funnel");
+  const wrapFunnel = document.getElementById("wrap-marketing-funnel");
+  if (canvasFunnel && wrapFunnel) {
+    const hasImp = state.filtered.some(r => r._impressions !== undefined && r._impressions !== null);
+    const hasClk = state.filtered.some(r => r._clicks !== undefined && r._clicks !== null);
+    const hasConv = state.filtered.some(r => r._conversions !== undefined && r._conversions !== null);
+    if (hasImp || hasClk || hasConv) {
+      wrapFunnel.style.display = "";
+      const imp = hasImp ? sumMetric(state.filtered, "_impressions") : 0;
+      const clk = hasClk ? sumMetric(state.filtered, "_clicks") : 0;
+      const conv = hasConv ? sumMetric(state.filtered, "_conversions") : 0;
+      const labels = [], data = [];
+      if (hasImp) { labels.push("Impressions"); data.push(imp); }
+      if (hasClk) { labels.push("Clicks"); data.push(clk); }
+      if (hasConv) { labels.push("Conversions"); data.push(conv); }
+      if (labels.length) {
+        new Chart(canvasFunnel.getContext("2d"), {
+          type: "funnel",
+          data: { labels, datasets: [{ data, backgroundColor: PAL.slice(0, labels.length) }] },
+          options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } } }
+        });
+      }
+    } else {
+      wrapFunnel.style.display = "none";
+    }
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   MARKETING DASHBOARD — RECOMMENDATIONS
+   ════════════════════════════════════════════════════════════════ */
+
+function renderMarketingRecommendations(metricKey, dateKey, breakdownKey) {
+  const container = document.getElementById("rec-cards");
+  if (!container) return;
+  container.innerHTML = "";
+
+  const f = state.filtered;
+  if (!f.length) return;
+
+  const totalMetric = sumMetric(f, metricKey);
+  const [h1, h2] = splitHalves(f);
+  const growth = h1.length && h2.length ? pctChange(sumMetric(h2, metricKey), sumMetric(h1, metricKey)) : null;
+
+  const groups = breakdownKey ? groupByMetric(f, breakdownKey, metricKey) : {};
+  const sorted = getSortedBreakdowns(groups, metricKey);
+  const topBreakdown = sorted[0];
+  const botBreakdown = sorted[sorted.length - 1];
+
+  const hasImp = f.some(r => r._impressions !== undefined && r._impressions !== null);
+  const hasClk = f.some(r => r._clicks !== undefined && r._clicks !== null);
+  const hasConv = f.some(r => r._conversions !== undefined && r._conversions !== null);
+  const hasSpend = f.some(r => r._spend !== undefined && r._spend !== null);
+
+  const recs = [];
+
+  if (growth !== null && growth < 0) {
+    recs.push({ pri: "high", title: `${metricLabel} decline: investigation required`, body: `${metricLabel} declined ${Math.abs(growth).toFixed(1)}% (H1→H2). Review funnel by ${breakdownKey ? breakdownKey : "channel"} to isolate root causes.`, kpi: `${metricLabel} MoM · Funnel conversion rates`, timeline: "7 days" });
+  }
+
+  if (hasImp && hasClk) {
+    const ctr = sumMetric(f, "_impressions") > 0 ? sumMetric(f, "_clicks") / sumMetric(f, "_impressions") * 100 : 0;
+    if (ctr < 1) recs.push({ pri: "high", title: "Improve Click-Through Rate", body: `CTR is ${ctr.toFixed(2)}%. Test new ad creatives, headlines, and audience targeting.`, kpi: "CTR · CPC", timeline: "14 days" });
+  }
+
+  if (hasClk && hasConv) {
+    const cvr = sumMetric(f, "_clicks") > 0 ? sumMetric(f, "_conversions") / sumMetric(f, "_clicks") * 100 : 0;
+    if (cvr < 2) recs.push({ pri: "high", title: "Optimize Conversion Rate", body: `CVR is ${cvr.toFixed(2)}%. Improve landing page UX, reduce form fields, clarify value prop.`, kpi: "CVR · CPA", timeline: "14 days" });
+  }
+
+  if (topBreakdown && totalMetric > 0) {
+    const share = (sumMetric(groups[topBreakdown], metricKey) / totalMetric * 100).toFixed(1);
+    if (parseFloat(share) > 60) recs.push({ pri: "medium", title: `Diversify from ${topBreakdown}`, body: `${topBreakdown} drives ${share}% of ${metricLabel.toLowerCase()}. Test new channels/campaigns to reduce concentration risk.`, kpi: `${metricLabel} by channel · New channel contribution`, timeline: "60 days" });
+  }
+
+  if (hasSpend && hasConv) {
+    const cpa = sumMetric(f, "_conversions") > 0 ? sumMetric(f, "_spend") / sumMetric(f, "_conversions") : 0;
+    recs.push({ pri: "medium", title: "Monitor Cost Per Acquisition", body: `CPA is ${fmtCurrency(cpa)}. Optimize bids and targeting to lower CPA while maintaining volume.`, kpi: "CPA · ROAS", timeline: "30 days" });
+  }
+
+  if (!recs.length) {
+    container.innerHTML = `<div class="rec-card pri-low"><div class="rec-card-title">No high-priority actions identified</div><div class="rec-card-body">All monitored indicators are within acceptable bounds for the current filter view.</div></div>`;
+    return;
+  }
+
+  recs.forEach(r => {
+    const card = document.createElement("div");
+    card.className = `rec-card pri-${r.pri}`;
+    const titleEl = document.createElement("div");
+    titleEl.className = "rec-card-title";
+    const priB = document.createElement("span");
+    priB.className = `pri-badge-${r.pri}`;
+    priB.textContent = r.pri.charAt(0).toUpperCase() + r.pri.slice(1);
+    titleEl.appendChild(priB);
+    titleEl.appendChild(document.createTextNode(" " + r.title));
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "rec-card-body";
+    bodyEl.textContent = r.body;
+    const kpiEl = document.createElement("div");
+    kpiEl.className = "rec-kpi-line";
+    kpiEl.textContent = `Eval KPI: ${r.kpi}  ·  Timeline: ${r.timeline}`;
+    card.appendChild(titleEl);
+    card.appendChild(bodyEl);
+    card.appendChild(kpiEl);
+    container.appendChild(card);
+  });
+}
+
+/* ════════════════════════════════════════════════════════════════
+   MARKETING DASHBOARD RENDERER
+   ════════════════════════════════════════════════════════════════ */
+
+function renderMarketingDashboard() {
+  const metricKey = getAnalysisMetricKey();
+  const dateKey = getAnalysisDateKey();
+  const breakdownKey = getAnalysisBreakdownKey();
+  const setup = state.analysisSetup;
+
+  if (!metricKey || !state.filtered.length) {
+    document.getElementById("kpi-row").innerHTML = '<div style="color:var(--text-3);padding:16px;">No data or metric not configured.</div>';
+    return;
+  }
+
+  renderFilterBadges();
+  renderMarketingKPIs(metricKey, dateKey, breakdownKey);
+  renderMarketingInsights(metricKey, dateKey, breakdownKey);
+  renderMarketingCharts(metricKey, dateKey, breakdownKey);
+  renderMarketingRecommendations(metricKey, dateKey, breakdownKey);
+  renderDetailTable();
+  renderDQPanel();
+  injectChartExportButtons();
+  attachChartClickHandlers();
+}
+
+/* ════════════════════════════════════════════════════════════════
+   CONTENT DASHBOARD RENDERER
+   ════════════════════════════════════════════════════════════════ */
+
+/* ════════════════════════════════════════════════════════════════
+   CONTENT DASHBOARD — KPIs
+   ════════════════════════════════════════════════════════════════ */
+
+function renderContentKPIs(metricKey, dateKey, breakdownKey) {
+  const row = document.getElementById("kpi-row");
+  if (!row) return;
+  row.innerHTML = "";
+
+  const f = state.filtered;
+  if (!f.length) {
+    row.innerHTML = '<div style="color:var(--text-3);font-size:13px;padding:8px;">No data for current filters.</div>';
+    return;
+  }
+
+  const totalMetric = sumMetric(f, metricKey);
+  const avgMetricVal = avgMetric(f, metricKey);
+
+  const [h1, h2] = splitHalves(f);
+  const hasSplit = h1.length > 0 && h2.length > 0;
+  const growth = hasSplit ? pctChange(sumMetric(h2, metricKey), sumMetric(h1, metricKey)) : null;
+
+  const metricLabel = state.analysisSetup?.suggestedKpis?.[0] || "Primary Metric";
+
+  const hasViews = f.some(r => r._views !== undefined && r._views !== null);
+  const hasReach = f.some(r => r._reach !== undefined && r._reach !== null);
+  const hasEngagement = f.some(r => r._engagement !== undefined && r._engagement !== null);
+  const hasLikes = f.some(r => r._likes !== undefined && r._likes !== null);
+  const hasComments = f.some(r => r._comments !== undefined && r._comments !== null);
+  const hasShares = f.some(r => r._shares !== undefined && r._shares !== null);
+
+  const CKPIS = [
+    { id: "kpi-metric", label: `Total ${metricLabel}`, val: fmtNum(totalMetric), deltaVal: growth, color: "#2563eb" },
+    { id: "kpi-avg", label: `Avg ${metricLabel}`, val: fmtNum(avgMetricVal), color: "#0d9488" },
+  ];
+
+  if (hasViews) CKPIS.push({ id: "kpi-views", label: "Views", val: fmtNum(sumMetric(f, "_views")), color: "#7c3aed" });
+  if (hasReach) CKPIS.push({ id: "kpi-reach", label: "Reach", val: fmtNum(sumMetric(f, "_reach")), color: "#d97706" });
+  if (hasEngagement) CKPIS.push({ id: "kpi-eng", label: "Engagement", val: fmtNum(sumMetric(f, "_engagement")), color: "#16a34a" });
+  if (hasLikes) CKPIS.push({ id: "kpi-likes", label: "Likes", val: fmtNum(sumMetric(f, "_likes")), color: "#e11d48" });
+  if (hasComments) CKPIS.push({ id: "kpi-comments", label: "Comments", val: fmtNum(sumMetric(f, "_comments")), color: "#0284c7" });
+  if (hasShares) CKPIS.push({ id: "kpi-shares", label: "Shares", val: fmtNum(sumMetric(f, "_shares")), color: "#64748b" });
+
+  // Engagement Rate
+  const totalEng = (hasLikes ? sumMetric(f, "_likes") : 0) + (hasComments ? sumMetric(f, "_comments") : 0) + (hasShares ? sumMetric(f, "_shares") : 0);
+  const denom = hasViews ? sumMetric(f, "_views") : (hasReach ? sumMetric(f, "_reach") : 0);
+  if (denom > 0 && totalEng > 0) {
+    CKPIS.push({ id: "kpi-er", label: "Engagement Rate", val: (totalEng / denom * 100).toFixed(2) + "%", color: "#0d9488" });
+  }
+
+  CKPIS.forEach(kpi => {
+    const card = document.createElement("div");
+    card.className = "kpi-card";
+    card.id = kpi.id;
+    card.style.borderTopColor = kpi.color;
+    card.setAttribute("role", "listitem");
+
+    let deltaHtml = "";
+    if (kpi.deltaVal !== null && kpi.deltaVal !== undefined && isFinite(kpi.deltaVal)) {
+      const up = kpi.deltaVal > 0;
+      const arrow = up ? "▲ +" : "▼ ";
+      deltaHtml = `<span class="kpi-card-delta ${up ? "pos" : "neg"}">${esc(arrow)}${Math.abs(kpi.deltaVal).toFixed(1)}% H1→H2</span>`;
+    }
+
+    card.innerHTML = `
+      <div class="kpi-card-label">${esc(kpi.label)}</div>
+      <div class="kpi-card-value">${esc(kpi.val)}</div>
+      ${deltaHtml}
+    `;
+    row.appendChild(card);
+  });
+}
+
+/* ════════════════════════════════════════════════════════════════
+   CONTENT DASHBOARD — INSIGHTS
+   ════════════════════════════════════════════════════════════════ */
+
+function renderContentInsights(metricKey, dateKey, breakdownKey) {
+  const container = document.getElementById("insight-cards");
+  const alertBox = document.getElementById("smart-alerts");
+  if (!container) return;
+  container.innerHTML = "";
+  if (alertBox) { alertBox.innerHTML = ""; alertBox.style.display = "none"; }
+
+  const f = state.filtered;
+  if (!f.length) {
+    container.innerHTML = `<div class="insight-card ic-neutral"><div class="insight-headline">No data for current filters</div><div class="insight-evidence">Reset filters to restore data.</div></div>`;
+    return;
+  }
+
+  const totalMetric = sumMetric(f, metricKey);
+  const [h1, h2] = splitHalves(f);
+  const hasSplit = h1.length > 0 && h2.length > 0;
+  const growth = hasSplit ? pctChange(sumMetric(h2, metricKey), sumMetric(h1, metricKey)) : null;
+
+  const groups = breakdownKey ? groupByMetric(f, breakdownKey, metricKey) : {};
+  const sorted = getSortedBreakdowns(groups, metricKey);
+  const topBreakdown = sorted[0];
+
+  const hasViews = f.some(r => r._views !== undefined && r._views !== null);
+  const hasReach = f.some(r => r._reach !== undefined && r._reach !== null);
+  const hasEngagement = f.some(r => r._engagement !== undefined && r._engagement !== null);
+  const hasLikes = f.some(r => r._likes !== undefined && r._likes !== null);
+  const hasComments = f.some(r => r._comments !== undefined && r._comments !== null);
+  const hasShares = f.some(r => r._shares !== undefined && r._shares !== null);
+
+  const totalEng = (hasLikes ? sumMetric(f, "_likes") : 0) + (hasComments ? sumMetric(f, "_comments") : 0) + (hasShares ? sumMetric(f, "_shares") : 0);
+  const denom = hasViews ? sumMetric(f, "_views") : (hasReach ? sumMetric(f, "_reach") : 0);
+  const er = denom > 0 ? (totalEng / denom * 100) : 0;
+
+  const insights = [];
+
+  if (growth !== null) {
+    const cls = growth >= 5 ? "ic-good" : growth >= 0 ? "ic-info" : "ic-risk";
+    insights.push({
+      cls, headline: `${metricLabel} ${growth >= 0 ? "+" : ""}${growth.toFixed(1)}% (H1→H2)`,
+      evidence: `H1: ${fmtNum(sumMetric(h1, metricKey))} → H2: ${fmtNum(sumMetric(h2, metricKey))}`,
+      action: growth < 0 ? "Review content calendar and distribution. Boost top performers." : "Double down on winning formats and topics.",
+      conf: Math.abs(growth) > 5 ? "high" : "medium",
+    });
+  }
+
+  if (topBreakdown && totalMetric > 0) {
+    const share = (sumMetric(groups[topBreakdown], metricKey) / totalMetric * 100).toFixed(1);
+    const cls = parseFloat(share) > 60 ? "ic-warn" : "ic-info";
+    insights.push({
+      cls, headline: `${topBreakdown} drives ${share}% of ${metricLabel.toLowerCase()}`,
+      evidence: `${topBreakdown}: ${fmtNum(sumMetric(groups[topBreakdown], metricKey))} of ${fmtNum(totalMetric)} total.`,
+      action: parseFloat(share) > 60 ? "High platform/topic concentration. Diversify content mix." : "Monitor platform mix. Test new formats.",
+      conf: "high",
+    });
+  }
+
+  if (er > 0 && er < 1) {
+    insights.push({
+      cls: "ic-risk", headline: `Low Engagement Rate: ${er.toFixed(2)}%`,
+      evidence: `Total engagement ${fmtNum(totalEng)} / ${hasViews ? "Views" : "Reach"} ${fmtNum(denom)}`,
+      action: "Improve hooks, CTAs, and visual quality. Experiment with interactive formats (polls, Q&A).",
+      conf: "high",
+    });
+  }
+
+  if (hasLikes && hasComments && hasShares) {
+    const likeShare = sumMetric(f, "_shares") / (sumMetric(f, "_likes") || 1);
+    if (likeShare < 0.05) {
+      insights.push({
+        cls: "ic-warn", headline: "Low share-to-like ratio",
+        evidence: `Shares ${fmtNum(sumMetric(f, "_shares"))} vs Likes ${fmtNum(sumMetric(f, "_likes"))}`,
+        action: "Add share triggers: quotable snippets, visual assets, 'share if you agree' CTAs.",
+        conf: "medium",
+      });
+    }
+  }
+
+  const top5 = insights.slice(0, 5);
+  top5.forEach(ins => {
+    const confClass = ins.conf === "high" ? "conf-badge-high" : ins.conf === "medium" ? "conf-badge-medium" : "conf-badge-low";
+    const card = document.createElement("div");
+    card.className = `insight-card ${ins.cls}`;
+    const titleEl = document.createElement("div");
+    titleEl.className = "insight-headline";
+    titleEl.textContent = ins.headline;
+    const evEl = document.createElement("div");
+    evEl.className = "insight-evidence";
+    evEl.textContent = ins.evidence;
+    const actEl = document.createElement("div");
+    actEl.className = "insight-action";
+    actEl.innerHTML = `&#8594; ${esc(ins.action)}`;
+    const confEl = document.createElement("span");
+    confEl.className = `insight-conf ${confClass}`;
+    confEl.textContent = `Confidence: ${ins.conf}`;
+    card.appendChild(titleEl);
+    card.appendChild(evEl);
+    card.appendChild(actEl);
+    card.appendChild(confEl);
+    container.appendChild(card);
+  });
+
+  if (!top5.length) {
+    container.innerHTML = `<div class="insight-card ic-neutral"><div class="insight-headline">Insufficient data for insights</div><div class="insight-evidence">Map more columns or expand filters to enable insights.</div></div>`;
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   CONTENT DASHBOARD — CHARTS
+   ════════════════════════════════════════════════════════════════ */
+
+function renderContentCharts(metricKey, dateKey, breakdownKey) {
+  destroyChart("content-trend");
+  destroyChart("content-breakdown");
+  destroyChart("content-top");
+
+  // Trend chart
+  if (dateKey) {
+    const canvas = document.getElementById("chart-content-trend");
+    const wrap = document.getElementById("wrap-content-trend");
+    if (canvas && wrap) {
+      wrap.style.display = "";
+      const buckets = buildTimeBuckets(state.filtered, dateKey, "month");
+      const labels = Object.keys(buckets).sort();
+      const data = labels.map(k => sumMetric(buckets[k], metricKey));
+      if (labels.length) {
+        new Chart(canvas.getContext("2d"), {
+          type: "line",
+          data: { labels, datasets: [{ label: metricLabel, data, borderColor: PAL[0], backgroundColor: "rgba(37,99,235,.1)", tension: .35, fill: true, pointRadius: 3 }] },
+          options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } }, scales: { y: { title: { display: true, text: metricLabel } } } }
+        });
+      }
+    }
+  }
+
+  // Breakdown chart
+  if (breakdownKey) {
+    const canvas = document.getElementById("chart-content-breakdown");
+    const wrap = document.getElementById("wrap-content-breakdown");
+    if (canvas && wrap) {
+      wrap.style.display = "";
+      const groups = groupByMetric(state.filtered, breakdownKey, metricKey);
+      const sorted = getSortedBreakdowns(groups, metricKey);
+      const labels = sorted;
+      const data = sorted.map(k => sumMetric(groups[k], metricKey));
+      if (labels.length) {
+        new Chart(canvas.getContext("2d"), {
+          type: "doughnut",
+          data: { labels, datasets: [{ data, backgroundColor: PAL, borderWidth: 2 }] },
+          options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { position: "bottom" } } }
+        });
+      }
+    }
+  }
+
+  // Top content table (rendered as horizontal bar chart)
+  const canvasTop = document.getElementById("chart-content-top");
+  const wrapTop = document.getElementById("wrap-content-top");
+  if (canvasTop && wrapTop) {
+    wrapTop.style.display = "";
+    const titleKey = state.mapping.product || state.mapping.category || "_prod";
+    const groups = groupByMetric(state.filtered, titleKey, metricKey);
+    const sorted = getSortedBreakdowns(groups, metricKey, 10);
+    const labels = sorted;
+    const data = sorted.map(k => sumMetric(groups[k], metricKey));
+    if (labels.length) {
+      new Chart(canvasTop.getContext("2d"), {
+        type: "bar",
+        data: { labels, datasets: [{ label: metricLabel, data, backgroundColor: PAL[0] + "cc", borderRadius: 3 }] },
+        options: { indexAxis: "y", responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: metricLabel } } } }
+      });
+    }
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   CONTENT DASHBOARD — RECOMMENDATIONS
+   ════════════════════════════════════════════════════════════════ */
+
+function renderContentRecommendations(metricKey, dateKey, breakdownKey) {
+  const container = document.getElementById("rec-cards");
+  if (!container) return;
+  container.innerHTML = "";
+
+  const f = state.filtered;
+  if (!f.length) return;
+
+  const totalMetric = sumMetric(f, metricKey);
+  const [h1, h2] = splitHalves(f);
+  const growth = h1.length && h2.length ? pctChange(sumMetric(h2, metricKey), sumMetric(h1, metricKey)) : null;
+
+  const groups = breakdownKey ? groupByMetric(f, breakdownKey, metricKey) : {};
+  const sorted = getSortedBreakdowns(groups, metricKey);
+  const topBreakdown = sorted[0];
+  const botBreakdown = sorted[sorted.length - 1];
+
+  const hasViews = f.some(r => r._views !== undefined && r._views !== null);
+  const hasReach = f.some(r => r._reach !== undefined && r._reach !== null);
+  const hasEngagement = f.some(r => r._engagement !== undefined && r._engagement !== null);
+  const hasLikes = f.some(r => r._likes !== undefined && r._likes !== null);
+  const hasComments = f.some(r => r._comments !== undefined && r._comments !== null);
+  const hasShares = f.some(r => r._shares !== undefined && r._shares !== null);
+
+  const totalEng = (hasLikes ? sumMetric(f, "_likes") : 0) + (hasComments ? sumMetric(f, "_comments") : 0) + (hasShares ? sumMetric(f, "_shares") : 0);
+  const denom = hasViews ? sumMetric(f, "_views") : (hasReach ? sumMetric(f, "_reach") : 0);
+  const er = denom > 0 ? (totalEng / denom * 100) : 0;
+
+  const recs = [];
+
+  if (growth !== null && growth < 0) {
+    recs.push({ pri: "high", title: `${metricLabel} decline: investigate`, body: `${metricLabel} declined ${Math.abs(growth).toFixed(1)}% (H1→H2). Review content calendar and top topics.`, kpi: `${metricLabel} MoM · Engagement Rate`, timeline: "7 days" });
+  }
+
+  if (er > 0 && er < 1) {
+    recs.push({ pri: "high", title: "Boost Engagement Rate", body: `Engagement Rate is ${er.toFixed(2)}%. Improve hooks, add CTAs, test interactive formats.`, kpi: "Engagement Rate · Shares/Post", timeline: "14 days" });
+  }
+
+  if (topBreakdown && totalMetric > 0) {
+    const share = (sumMetric(groups[topBreakdown], metricKey) / totalMetric * 100).toFixed(1);
+    if (parseFloat(share) > 60) recs.push({ pri: "medium", title: `Diversify from ${topBreakdown}`, body: `${topBreakdown} drives ${share}% of ${metricLabel.toLowerCase()}. Experiment with new platforms and formats.`, kpi: `${metricLabel} by platform · New format contribution`, timeline: "60 days" });
+  }
+
+  if (hasLikes && hasShares) {
+    const shareRatio = sumMetric(f, "_shares") / (sumMetric(f, "_likes") || 1);
+    if (shareRatio < 0.05) recs.push({ pri: "medium", title: "Increase Shareability", body: "Low share-to-like ratio. Add quotable insights, visual assets, and explicit share CTAs.", kpi: "Shares/Post · Viral coefficient", timeline: "30 days" });
+  }
+
+  if (!recs.length) {
+    container.innerHTML = `<div class="rec-card pri-low"><div class="rec-card-title">No high-priority actions identified</div><div class="rec-card-body">All monitored indicators are within acceptable bounds for the current filter view.</div></div>`;
+    return;
+  }
+
+  recs.forEach(r => {
+    const card = document.createElement("div");
+    card.className = `rec-card pri-${r.pri}`;
+    const titleEl = document.createElement("div");
+    titleEl.className = "rec-card-title";
+    const priB = document.createElement("span");
+    priB.className = `pri-badge-${r.pri}`;
+    priB.textContent = r.pri.charAt(0).toUpperCase() + r.pri.slice(1);
+    titleEl.appendChild(priB);
+    titleEl.appendChild(document.createTextNode(" " + r.title));
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "rec-card-body";
+    bodyEl.textContent = r.body;
+    const kpiEl = document.createElement("div");
+    kpiEl.className = "rec-kpi-line";
+    kpiEl.textContent = `Eval KPI: ${r.kpi}  ·  Timeline: ${r.timeline}`;
+    card.appendChild(titleEl);
+    card.appendChild(bodyEl);
+    card.appendChild(kpiEl);
+    container.appendChild(card);
+  });
+}
+
+/* ════════════════════════════════════════════════════════════════
+   CONTENT DASHBOARD RENDERER (wrapper)
+   ════════════════════════════════════════════════════════════════ */
+
+function renderContentDashboard() {
+  const metricKey = getAnalysisMetricKey();
+  const dateKey = getAnalysisDateKey();
+  const breakdownKey = getAnalysisBreakdownKey();
+
+  if (!metricKey || !state.filtered.length) {
+    document.getElementById("kpi-row").innerHTML = '<div style="color:var(--text-3);padding:16px;">No data or metric not configured.</div>';
+    return;
+  }
+
+  renderFilterBadges();
+  renderContentKPIs(metricKey, dateKey, breakdownKey);
+  renderContentInsights(metricKey, dateKey, breakdownKey);
+  renderContentCharts(metricKey, dateKey, breakdownKey);
+  renderContentRecommendations(metricKey, dateKey, breakdownKey);
+  renderDetailTable();
+  renderDQPanel();
+  injectChartExportButtons();
+  attachChartClickHandlers();
+}
+
+/* ════════════════════════════════════════════════════════════════
+   RENDER ALL (single pipeline, single call) — SALES DOMAIN
    ════════════════════════════════════════════════════════════════ */
 /**
  * renderAll — single render pipeline.
