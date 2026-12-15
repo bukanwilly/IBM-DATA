@@ -625,7 +625,290 @@ function promptSheetChoice(sheets) {
 }
 
 /* ════════════════════════════════════════════════════════════════
-   COLUMN DETECTION (synonym matching)
+   DASHBOARD EXPORT (PDF / PNG / CSV) — Phase 3
+   ════════════════════════════════════════════════════════════════ */
+
+/** Export all visible charts as a single combined PNG */
+function exportDashboardPNG() {
+  const domain = state.analysisSetup?.domain || "sales";
+  const timestamp = new Date().toISOString().slice(0, 10);
+
+  // Collect all visible chart canvases
+  const chartWrappers = document.querySelectorAll(".chart-card canvas");
+  const visibleCanvases = [];
+  chartWrappers.forEach(canvas => {
+    const wrap = canvas.closest(".chart-card");
+    if (wrap && wrap.style.display !== "none" && canvas.width > 0) {
+      visibleCanvases.push(canvas);
+    }
+  });
+
+  if (!visibleCanvases.length) {
+    alert("No visible charts to export.");
+    return;
+  }
+
+  // Calculate layout: 2 columns, stacked vertically
+  const padding = 20;
+  const colGap = 20;
+  const rowGap = 30;
+  const maxCols = 2;
+  const thumbWidth = 600;
+  const thumbHeight = 400;
+
+  const cols = Math.min(maxCols, visibleCanvases.length);
+  const rows = Math.ceil(visibleCanvases.length / cols);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = padding * 2 + cols * thumbWidth + (cols - 1) * colGap;
+  canvas.height = padding * 2 + rows * thumbHeight + (rows - 1) * rowGap + 80; // extra space for title
+
+  const ctx = canvas.getContext("2d");
+
+  // Background
+  ctx.fillStyle = document.documentElement.getAttribute("data-theme") === "dark" ? "#0f172a" : "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Title
+  ctx.fillStyle = "#1e293b";
+  ctx.font = "bold 24px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  const title = domain === "marketing" ? "Marketing Dashboard" : domain === "content" ? "Content Dashboard" : "Sales Dashboard";
+  ctx.fillText(`${title} — ${timestamp}`, canvas.width / 2, 45);
+
+  // Subtitle with filter info
+  ctx.fillStyle = "#64748b";
+  ctx.font = "14px Inter, system-ui, sans-serif";
+  const filterInfo = `Rows: ${state.filtered.length.toLocaleString()} | Domain: ${domain}`;
+  ctx.fillText(filterInfo, canvas.width / 2, 68);
+
+  // Draw charts in grid
+  visibleCanvases.forEach((srcCanvas, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = padding + col * (thumbWidth + colGap);
+    const y = padding + 80 + row * (thumbHeight + rowGap);
+
+    // White background for each chart
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(x, y, thumbWidth, thumbHeight);
+
+    // Draw chart with aspect ratio
+    const aspectRatio = srcCanvas.width / srcCanvas.height;
+    let drawW = thumbWidth;
+    let drawH = thumbWidth / aspectRatio;
+    if (drawH > thumbHeight) {
+      drawH = thumbHeight;
+      drawW = thumbHeight * aspectRatio;
+    }
+    const offsetX = x + (thumbWidth - drawW) / 2;
+    const offsetY = y + (thumbHeight - drawH) / 2;
+
+    ctx.drawImage(srcCanvas, offsetX, offsetY, drawW, drawH);
+
+    // Chart title
+    const wrap = srcCanvas.closest(".chart-card");
+    const titleEl = wrap?.querySelector(".chart-title");
+    if (titleEl) {
+      ctx.fillStyle = "#1e293b";
+      ctx.font = "bold 14px Inter, system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(titleEl.textContent, x, y + thumbHeight + 18);
+    }
+  });
+
+  // Download
+  const url = canvas.toDataURL("image/png");
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `salespulse-${domain}-dashboard-${timestamp}.png`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/** Export dashboard as PDF using browser print */
+function exportDashboardPDF() {
+  const domain = state.analysisSetup?.domain || "sales";
+  const timestamp = new Date().toISOString().slice(0, 10);
+
+  // Open a new window with print-optimized content
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    alert("Pop-up blocked. Please allow pop-ups for this site to export PDF.");
+    return;
+  }
+
+  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+  const bgColor = isDark ? "#0f172a" : "#ffffff";
+  const textColor = isDark ? "#f1f5f9" : "#1e293b";
+  const mutedColor = isDark ? "#94a3b8" : "#64748b";
+  const cardBg = isDark ? "#1e293b" : "#ffffff";
+  const borderColor = isDark ? "#334155" : "#e2e8f0";
+
+  // Collect visible sections
+  const sections = [];
+  document.querySelectorAll(".dash-section").forEach(section => {
+    if (section.style.display !== "none" && section.id !== "section-detail" && section.id !== "section-dq") {
+      sections.push(section.cloneNode(true));
+    }
+  });
+
+  // Build KPI cards HTML
+  const kpiRow = document.getElementById("kpi-row")?.cloneNode(true);
+  let kpiHtml = "";
+  if (kpiRow) {
+    kpiHtml = `<div class="kpi-row-print">${kpiRow.innerHTML}</div>`;
+  }
+
+  // Build charts HTML
+  let chartsHtml = "";
+  sections.forEach(section => {
+    const charts = section.querySelectorAll(".chart-card");
+    if (charts.length === 0) return;
+    chartsHtml += `<div class="section-print"><h2>${section.querySelector(".section-title")?.textContent || ""}</h2><div class="charts-grid-print">`;
+    charts.forEach(chart => {
+      if (chart.style.display === "none") return;
+      const canvas = chart.querySelector("canvas");
+      const title = chart.querySelector(".chart-title")?.textContent || "";
+      const subtitle = chart.querySelector(".chart-sub")?.textContent || "";
+      if (canvas) {
+        const dataUrl = canvas.toDataURL("image/png");
+        chartsHtml += `
+          <div class="chart-print">
+            <h3>${title}</h3>
+            ${subtitle ? `<p class="chart-sub-print">${subtitle}</p>` : ""}
+            <img src="${dataUrl}" alt="${title}" />
+          </div>`;
+      }
+    });
+    chartsHtml += `</div></div>`;
+  });
+
+  const title = domain === "marketing" ? "Marketing Dashboard" : domain === "content" ? "Content Dashboard" : "Sales Dashboard";
+
+  printWindow.document.write(`
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <title>${title} - ${timestamp}</title>
+      <style>
+        @page { margin: 15mm; size: A4 landscape; }
+        body { font-family: Inter, system-ui, sans-serif; background: ${bgColor}; color: ${textColor}; padding: 20px; margin: 0; }
+        h1 { text-align: center; margin: 0 0 8px; font-size: 28px; }
+        .meta { text-align: center; color: ${mutedColor}; margin-bottom: 24px; font-size: 13px; }
+        .kpi-row-print { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px; }
+        .kpi-row-print .kpi-card { background: ${cardBg}; border: 1px solid ${borderColor}; border-radius: 8px; padding: 12px; page-break-inside: avoid; }
+        .kpi-row-print .kpi-card-label { font-size: 11px; color: ${mutedColor}; margin-bottom: 4px; }
+        .kpi-row-print .kpi-card-value { font-size: 20px; font-weight: 700; }
+        .section-print { margin-bottom: 32px; page-break-inside: avoid; }
+        .section-print h2 { border-bottom: 2px solid ${mutedColor}; padding-bottom: 4px; margin-bottom: 16px; font-size: 18px; }
+        .charts-grid-print { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+        .chart-print { background: ${cardBg}; border: 1px solid ${borderColor}; border-radius: 8px; padding: 12px; page-break-inside: avoid; }
+        .chart-print h3 { font-size: 13px; margin: 0 0 4px; color: ${mutedColor}; }
+        .chart-sub-print { font-size: 11px; color: ${mutedColor}; margin: 0 0 8px; }
+        .chart-print img { width: 100%; height: auto; border-radius: 4px; }
+        @media print { .no-print { display: none !important; } }
+      </style>
+    </head>
+    <body>
+      <h1>${title}</h1>
+      <div class="meta">Generated ${new Date().toLocaleString()} · Rows: ${state.filtered.length.toLocaleString()} · Domain: ${domain}</div>
+      ${kpiHtml}
+      ${chartsHtml}
+      <script>
+        window.onload = function() { window.print(); window.onafterprint = function() { window.close(); }; };
+      <\/script>
+    </body>
+    </html>
+  `);
+  printWindow.document.close();
+}
+
+/** Domain-aware CSV export */
+function exportCSV() {
+  if (_exportInProgress) return;
+  _exportInProgress = true;
+  setTimeout(() => { _exportInProgress = false; }, 1000);
+
+  const domain = state.analysisSetup?.domain || "sales";
+  const metricKey = getAnalysisMetricKey();
+  const dateKey = getAnalysisDateKey();
+  const breakdownKey = getAnalysisBreakdownKey();
+
+  // Build columns based on domain
+  let cols = [
+    { label: "Date", fn: r => r._dateStr || "" },
+  ];
+
+  if (domain === "marketing") {
+    cols = cols.concat([
+      { label: "Impressions", fn: r => r._impressions ?? "" },
+      { label: "Clicks", fn: r => r._clicks ?? "" },
+      { label: "Conversions", fn: r => r._conversions ?? "" },
+      { label: "Spend", fn: r => r._spend ?? "" },
+      { label: "Channel", fn: r => r._channel || r._campaign || "" },
+    ]);
+  } else if (domain === "content") {
+    cols = cols.concat([
+      { label: "Views", fn: r => r._views ?? "" },
+      { label: "Reach", fn: r => r._reach ?? "" },
+      { label: "Engagement", fn: r => r._engagement ?? "" },
+      { label: "Likes", fn: r => r._likes ?? "" },
+      { label: "Comments", fn: r => r._comments ?? "" },
+      { label: "Shares", fn: r => r._shares ?? "" },
+      { label: "Platform", fn: r => r._platform || r._content || "" },
+    ]);
+  } else {
+    cols = cols.concat([
+      { label: "Revenue", fn: r => r._rev },
+      { label: "Transactions", fn: r => r._txn },
+      { label: "Quantity", fn: r => r._qty },
+      { label: "Discount%", fn: r => r._disc },
+      { label: "Category", fn: r => r._cat || "" },
+      { label: "Product", fn: r => r._prod || "" },
+      { label: "Salesperson", fn: r => r._rep || "" },
+      { label: "Region", fn: r => r._region || "" },
+      { label: "Channel", fn: r => r._chan || "" },
+      { label: "Segment", fn: r => r._seg || "" },
+    ]);
+  }
+
+  // Add metric column if mapped
+  if (metricKey) {
+    const metricLabel = state.analysisSetup?.suggestedKpis?.[0] || "Primary Metric";
+    cols.push({ label: metricLabel, fn: r => r[metricKey] ?? "" });
+  }
+
+  // Add breakdown column if mapped
+  if (breakdownKey) {
+    const breakdownLabel = ROLE_META[breakdownKey?.replace(/^_/, "")]?.label || breakdownKey;
+    cols.push({ label: breakdownLabel, fn: r => r[breakdownKey] || "" });
+  }
+
+  const rows = [cols.map(c => c.label).join(",")];
+  state.filtered.forEach(r => {
+    rows.push(cols.map(c => {
+      const v = String(c.fn(r) ?? "");
+      const safe = /^[=+\-@]/.test(v) ? "\t" + v : v;
+      return `"${safe.replace(/"/g, '""')}"`;
+    }).join(","));
+  });
+
+  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `salespulse-${domain}-export-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/* ════════════════════════════════════════════════════════════════
+   CHART CLICK-TO-FILTER  (step 4 — click chart element → filter)
    ════════════════════════════════════════════════════════════════ */
 function detectMapping(headers, sampleRows) {
   const mapping = {};     // role → colName
@@ -1961,45 +2244,6 @@ function renderDQPanel() {
 }
 
 /* ════════════════════════════════════════════════════════════════
-   CSV EXPORT (formula-injection safe)
-   ════════════════════════════════════════════════════════════════ */
-let _exportInProgress = false;
-function exportCSV() {
-  if (_exportInProgress) return; // prevent double-click duplicate download
-  _exportInProgress = true;
-  setTimeout(() => { _exportInProgress = false; }, 1000);
-
-  const cols = [
-    { label:"Date",         fn: r => r._dateStr },
-    { label:"Revenue",      fn: r => r._rev },
-    { label:"Transactions", fn: r => r._txn },
-    { label:"Quantity",     fn: r => r._qty },
-    { label:"Discount%",    fn: r => r._disc },
-    { label:"Category",     fn: r => r._cat||"" },
-    { label:"Product",      fn: r => r._prod||"" },
-    { label:"Salesperson",  fn: r => r._rep||"" },
-    { label:"Region",       fn: r => r._region||"" },
-    { label:"Channel",      fn: r => r._chan||"" },
-    { label:"Segment",      fn: r => r._seg||"" },
-  ];
-  const rows = [cols.map(c=>c.label).join(",")];
-  state.filtered.forEach(r => {
-    rows.push(cols.map(c => {
-      const v = String(c.fn(r) ?? "");
-      const safe = /^[=+\-@]/.test(v) ? "\t"+v : v;
-      return `"${safe.replace(/"/g,'""')}"`;
-    }).join(","));
-  });
-  const blob = new Blob([rows.join("\n")], {type:"text/csv;charset=utf-8;"});
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement("a");
-  a.href = url;
-  a.download = "salespulse_export_" + new Date().toISOString().slice(0,10) + ".csv";
-  document.body.appendChild(a); a.click();
-  document.body.removeChild(a); URL.revokeObjectURL(url);
-}
-
-/* ════════════════════════════════════════════════════════════════
    COLLAPSE / EXPAND SECTIONS
    ════════════════════════════════════════════════════════════════ */
 function initCollapseButtons() {
@@ -2631,6 +2875,12 @@ function injectChartExportButtons() {
     "wrap-channel":         "channel",
     "wrap-discount-scatter":"discount-scatter",
     "wrap-forecast":        "forecast",
+    "wrap-marketing-trend": "marketing-trend",
+    "wrap-marketing-breakdown": "marketing-breakdown",
+    "wrap-marketing-funnel": "marketing-funnel",
+    "wrap-content-trend":   "content-trend",
+    "wrap-content-breakdown": "content-breakdown",
+    "wrap-content-top":     "content-top",
   };
 
   Object.entries(CHART_ID_MAP).forEach(([wrapId, chartId]) => {
@@ -2960,14 +3210,21 @@ function renderMarketingCharts(metricKey, dateKey, breakdownKey) {
   destroyChart("marketing-funnel");
 
   const metricLabel = state.analysisSetup?.suggestedKpis?.[0] || "Primary Metric";
+  const gran = state.trendGran || "month";
 
   // Trend chart
   if (dateKey) {
     const canvas = document.getElementById("chart-marketing-trend");
     const wrap = document.getElementById("wrap-marketing-trend");
+    const granWrap = document.getElementById("trend-granularity-wrap");
+    const titleEl = document.getElementById("title-marketing-trend");
+    const subEl = document.getElementById("sub-marketing-trend");
     if (canvas && wrap) {
       wrap.style.display = "";
-      const buckets = buildTimeBuckets(state.filtered, dateKey, "month");
+      if (granWrap) granWrap.style.display = "inline-flex";
+      if (titleEl) titleEl.textContent = "Marketing Trend — " + (gran === "month" ? "Monthly" : gran === "quarter" ? "Quarterly" : "Weekly");
+      if (subEl) subEl.textContent = metricLabel + " over time";
+      const buckets = buildTimeBuckets(state.filtered, dateKey, gran);
       const labels = Object.keys(buckets).sort();
       const data = labels.map(k => sumMetric(buckets[k], metricKey));
       if (labels.length) {
@@ -3123,6 +3380,14 @@ function renderMarketingDashboard() {
     document.getElementById("kpi-row").innerHTML = '<div style="color:var(--text-3);padding:16px;">No data or metric not configured.</div>';
     return;
   }
+
+  // Update dashboard heading
+  const eyebrow = document.getElementById("dashboard-eyebrow");
+  const title = document.getElementById("dashboard-title");
+  const subtitle = document.getElementById("dashboard-subtitle");
+  if (eyebrow) eyebrow.textContent = "MARKETING INTELLIGENCE";
+  if (title) title.textContent = "Marketing Performance";
+  if (subtitle) subtitle.textContent = "Track campaign performance, funnel metrics, and ROAS across channels.";
 
   // Show/hide sections for Marketing domain
   document.getElementById("section-marketing")?.style.setProperty("display", "");
@@ -3342,14 +3607,21 @@ function renderContentCharts(metricKey, dateKey, breakdownKey) {
   destroyChart("content-top");
 
   const metricLabel = state.analysisSetup?.suggestedKpis?.[0] || "Primary Metric";
+  const gran = state.trendGran || "month";
 
   // Trend chart
   if (dateKey) {
     const canvas = document.getElementById("chart-content-trend");
     const wrap = document.getElementById("wrap-content-trend");
+    const granWrap = document.getElementById("trend-granularity-wrap");
+    const titleEl = document.getElementById("title-content-trend");
+    const subEl = document.getElementById("sub-content-trend");
     if (canvas && wrap) {
       wrap.style.display = "";
-      const buckets = buildTimeBuckets(state.filtered, dateKey, "month");
+      if (granWrap) granWrap.style.display = "inline-flex";
+      if (titleEl) titleEl.textContent = "Content Trend — " + (gran === "month" ? "Monthly" : gran === "quarter" ? "Quarterly" : "Weekly");
+      if (subEl) subEl.textContent = metricLabel + " over time";
+      const buckets = buildTimeBuckets(state.filtered, dateKey, gran);
       const labels = Object.keys(buckets).sort();
       const data = labels.map(k => sumMetric(buckets[k], metricKey));
       if (labels.length) {
@@ -3496,6 +3768,14 @@ function renderContentDashboard() {
     return;
   }
 
+  // Update dashboard heading
+  const eyebrow = document.getElementById("dashboard-eyebrow");
+  const title = document.getElementById("dashboard-title");
+  const subtitle = document.getElementById("dashboard-subtitle");
+  if (eyebrow) eyebrow.textContent = "CONTENT INTELLIGENCE";
+  if (title) title.textContent = "Content Performance";
+  if (subtitle) subtitle.textContent = "Analyze engagement, reach, and content effectiveness across platforms.";
+
   // Show/hide sections for Content domain
   document.getElementById("section-content")?.style.setProperty("display", "");
   document.getElementById("section-marketing")?.style.setProperty("display", "none");
@@ -3527,6 +3807,14 @@ function renderContentDashboard() {
  *   programmatic render from generateDashboard/tryLoadDemoData.
  */
 function renderAll(persistFilters = false) {
+  // Update dashboard heading
+  const eyebrow = document.getElementById("dashboard-eyebrow");
+  const title = document.getElementById("dashboard-title");
+  const subtitle = document.getElementById("dashboard-subtitle");
+  if (eyebrow) eyebrow.textContent = "SALES INTELLIGENCE";
+  if (title) title.textContent = "Business Overview";
+  if (subtitle) subtitle.textContent = "Understand performance, uncover opportunities, and make confident decisions.";
+
   // Show/hide sections for Sales domain
   document.getElementById("section-marketing")?.style.setProperty("display", "none");
   document.getElementById("section-content")?.style.setProperty("display", "none");
@@ -3605,6 +3893,8 @@ if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded
 
   // Export
   document.getElementById("btn-export-csv")?.addEventListener("click", exportCSV);
+  document.getElementById("btn-export-png")?.addEventListener("click", exportDashboardPNG);
+  document.getElementById("btn-export-pdf")?.addEventListener("click", exportDashboardPDF);
 
   // Table search
   const tSearch = document.getElementById("table-search");

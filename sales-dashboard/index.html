@@ -263,8 +263,12 @@
 
     <div class="dashboard-main">
       <div class="dashboard-heading">
-        <div><span class="eyebrow">SALES INTELLIGENCE</span><h1>Business Overview</h1><p>Understand performance, uncover opportunities, and make confident decisions.</p></div>
-        <div class="dashboard-heading-mark" aria-hidden="true">&#8599;</div>
+        <div><span class="eyebrow" id="dashboard-eyebrow">SALES INTELLIGENCE</span><h1 id="dashboard-title">Business Overview</h1><p id="dashboard-subtitle">Understand performance, uncover opportunities, and make confident decisions.</p></div>
+        <div class="dashboard-actions">
+          <button id="btn-export-pdf" class="btn-ghost btn-sm" title="Export dashboard as PDF">&#128462; PDF</button>
+          <button id="btn-export-png" class="btn-ghost btn-sm" title="Export dashboard as PNG">&#128247; PNG</button>
+          <button id="btn-export-csv" class="btn-primary btn-sm" title="Export filtered data as CSV">&#8595; CSV</button>
+        </div>
       </div>
 
   <!-- FILTER BAR -->

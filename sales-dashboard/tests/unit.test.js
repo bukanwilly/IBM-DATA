@@ -132,6 +132,83 @@ const SAMPLE_ROWS = [
   { _rev: 16500000, _txn: 11, _qty: 11, _disc: 5,  _month: 2, _year: 2024, _cat: "Electronics", _reg: "South",  _rep: "Bob"   },
 ];
 
+/* ── Marketing & Content sample data ─────────────────────────── */
+const MARKETING_ROWS = [
+  { _impressions: 50000, _clicks: 1200, _conversions: 45, _spend: 2500000, _month: 0, _year: 2024, _channel: "Google Ads" },
+  { _impressions: 35000, _clicks: 800,  _conversions: 30, _spend: 1800000, _month: 0, _year: 2024, _channel: "Facebook" },
+  { _impressions: 28000, _clicks: 600,  _conversions: 22, _spend: 1500000, _month: 0, _year: 2024, _channel: "Instagram" },
+  { _impressions: 42000, _clicks: 1000, _conversions: 38, _spend: 2200000, _month: 1, _year: 2024, _channel: "Google Ads" },
+  { _impressions: 38000, _clicks: 900,  _conversions: 33, _spend: 2000000, _month: 1, _year: 2024, _channel: "Facebook" },
+  { _impressions: 25000, _clicks: 550,  _conversions: 20, _spend: 1400000, _month: 1, _year: 2024, _channel: "Instagram" },
+  { _impressions: 48000, _clicks: 1150, _conversions: 42, _spend: 2600000, _month: 2, _year: 2024, _channel: "Google Ads" },
+  { _impressions: 30000, _clicks: 700,  _conversions: 25, _spend: 1600000, _month: 2, _year: 2024, _channel: "Facebook" },
+];
+
+const CONTENT_ROWS = [
+  { _views: 15000, _reach: 12000, _likes: 450, _comments: 85, _shares: 120, _engagement: 655, _month: 0, _year: 2024, _platform: "Instagram" },
+  { _views: 22000, _reach: 18000, _likes: 780, _comments: 120, _shares: 210, _engagement: 1110, _month: 0, _year: 2024, _platform: "TikTok" },
+  { _views: 8500,  _reach: 7200,  _likes: 210, _comments: 45, _shares: 60, _engagement: 315, _month: 0, _year: 2024, _platform: "LinkedIn" },
+  { _views: 18000, _reach: 14500, _likes: 580, _comments: 95, _shares: 140, _engagement: 815, _month: 1, _year: 2024, _platform: "Instagram" },
+  { _views: 25000, _reach: 20500, _likes: 920, _comments: 150, _shares: 280, _engagement: 1350, _month: 1, _year: 2024, _platform: "TikTok" },
+  { _views: 9200,  _reach: 7800,  _likes: 240, _comments: 52, _shares: 70, _engagement: 362, _month: 1, _year: 2024, _platform: "LinkedIn" },
+];
+
+/* ══════════════════════════════════════════════════════════════════
+   INLINE PURE FUNCTIONS for Marketing/Content utilities
+   ══════════════════════════════════════════════════════════════════ */
+
+function _sumMetric(arr, key) {
+  return arr.reduce((s, r) => s + (Number.isFinite(r[key]) ? r[key] : 0), 0);
+}
+
+function _avgMetric(arr, key) {
+  const vals = arr.map(r => r[key]).filter(Number.isFinite);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+}
+
+function _groupByMetric(arr, breakdownKey, metricKey) {
+  return arr.reduce((acc, r) => {
+    const key = r[breakdownKey] || "Unknown";
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(r);
+    return acc;
+  }, {});
+}
+
+function _getSortedBreakdowns(groups, metricKey, limit = 10) {
+  return Object.keys(groups)
+    .sort((a, b) => _sumMetric(groups[b], metricKey) - _sumMetric(groups[a], metricKey))
+    .slice(0, limit);
+}
+
+function _buildTimeBuckets(arr, dateKey, granularity = "month") {
+  const groups = {};
+  arr.forEach(r => {
+    const d = r[dateKey];
+    if (!d) return;
+    let key;
+    if (granularity === "month") key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    else if (granularity === "quarter") key = `${d.getFullYear()}-Q${Math.floor(d.getMonth() / 3) + 1}`;
+    else {
+      const jan1 = new Date(d.getFullYear(), 0, 1);
+      const w = Math.ceil(((d - jan1) / 86400000 + jan1.getDay() + 1) / 7);
+      key = `${d.getFullYear()}-W${String(w).padStart(2, "0")}`;
+    }
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(r);
+  });
+  return groups;
+}
+
+function _splitHalvesMarketing(arr) {
+  if (!arr.length) return [[], []];
+  const ms = [...new Set(arr.map(r => r._month))].sort((a, b) => a - b);
+  if (ms.length < 2) return [[], []];
+  const mid = Math.floor(ms.length / 2);
+  const s1 = new Set(ms.slice(0, mid)), s2 = new Set(ms.slice(mid));
+  return [arr.filter(r => s1.has(r._month)), arr.filter(r => s2.has(r._month))];
+}
+
 /* ══════════════════════════════════════════════════════════════════
    TEST SUITES
    ══════════════════════════════════════════════════════════════════ */
@@ -499,11 +576,206 @@ describe("data validation helpers", () => {
   });
 });
 
+/* ══════════════════════════════════════════════════════════════════
+   MARKETING & CONTENT UTILITY FUNCTIONS TESTS
+   ══════════════════════════════════════════════════════════════════ */
+
+describe("sumMetric", () => {
+  it("sums impressions across marketing rows", () => {
+    const total = _sumMetric(MARKETING_ROWS, "_impressions");
+    expect(total).toBe(296000);
+  });
+  it("sums clicks across marketing rows", () => {
+    const total = _sumMetric(MARKETING_ROWS, "_clicks");
+    expect(total).toBe(6900);
+  });
+  it("sums views across content rows", () => {
+    const total = _sumMetric(CONTENT_ROWS, "_views");
+    expect(total).toBe(97700);
+  });
+  it("returns 0 for empty array", () => {
+    expect(_sumMetric([], "_impressions")).toBe(0);
+  });
+  it("skips NaN and missing values", () => {
+    const data = [{ v: 100 }, { v: "bad" }, { v: null }, { v: 50 }];
+    expect(_sumMetric(data, "v")).toBe(150);
+  });
+});
+
+describe("avgMetric", () => {
+  it("calculates average impressions", () => {
+    const avg = _avgMetric(MARKETING_ROWS, "_impressions");
+    expect(avg).toBeCloseTo(37000, 0);
+  });
+  it("calculates average engagement for content", () => {
+    const avg = _avgMetric(CONTENT_ROWS, "_engagement");
+    expect(avg).toBeCloseTo(767.83, 2);
+  });
+  it("returns 0 for empty array", () => {
+    expect(_avgMetric([], "_views")).toBe(0);
+  });
+});
+
+describe("groupByMetric", () => {
+  it("groups marketing rows by channel", () => {
+    const groups = _groupByMetric(MARKETING_ROWS, "_channel", "_impressions");
+    expect(Object.keys(groups)).toHaveLength(3);
+    expect(groups["Google Ads"].length).toBe(3);
+    expect(groups["Facebook"].length).toBe(3);
+    expect(groups["Instagram"].length).toBe(2);
+  });
+  it("groups content rows by platform", () => {
+    const groups = _groupByMetric(CONTENT_ROWS, "_platform", "_views");
+    expect(Object.keys(groups)).toHaveLength(3);
+    expect(groups["Instagram"].length).toBe(2);
+    expect(groups["TikTok"].length).toBe(2);
+    expect(groups["LinkedIn"].length).toBe(2);
+  });
+  it("handles missing key as Unknown", () => {
+    const data = [{ x: 1, m: 10 }, { x: null, m: 20 }];
+    const g = _groupByMetric(data, "cat", "m");
+    expect(Object.keys(g)).toContain("Unknown");
+  });
+});
+
+describe("getSortedBreakdowns", () => {
+  it("returns channels sorted by impressions descending", () => {
+    const groups = _groupByMetric(MARKETING_ROWS, "_channel", "_impressions");
+    const sorted = _getSortedBreakdowns(groups, "_impressions");
+    expect(sorted[0]).toBe("Google Ads");
+    expect(sorted[1]).toBe("Facebook");
+    expect(sorted[2]).toBe("Instagram");
+  });
+  it("returns platforms sorted by views descending", () => {
+    const groups = _groupByMetric(CONTENT_ROWS, "_platform", "_views");
+    const sorted = _getSortedBreakdowns(groups, "_views");
+    expect(sorted[0]).toBe("TikTok");
+    expect(sorted[1]).toBe("Instagram");
+    expect(sorted[2]).toBe("LinkedIn");
+  });
+  it("respects limit parameter", () => {
+    const groups = _groupByMetric(MARKETING_ROWS, "_channel", "_impressions");
+    const sorted = _getSortedBreakdowns(groups, "_impressions", 2);
+    expect(sorted).toHaveLength(2);
+  });
+});
+
+describe("buildTimeBuckets", () => {
+  it("builds monthly buckets for marketing data", () => {
+    const rowsWithDates = MARKETING_ROWS.map((r, i) => ({
+      ...r,
+      _date: new Date(2024, r._month, 15)
+    }));
+    const buckets = _buildTimeBuckets(rowsWithDates, "_date", "month");
+    expect(Object.keys(buckets)).toHaveLength(3); // Jan, Feb, Mar 2024
+    expect(buckets["2024-01"]).toHaveLength(3);
+    expect(buckets["2024-02"]).toHaveLength(3);
+    expect(buckets["2024-03"]).toHaveLength(2);
+  });
+  it("builds quarterly buckets", () => {
+    const rowsWithDates = MARKETING_ROWS.map(r => ({
+      ...r,
+      _date: new Date(2024, r._month, 15)
+    }));
+    const buckets = _buildTimeBuckets(rowsWithDates, "_date", "quarter");
+    expect(Object.keys(buckets)).toHaveLength(1); // All Q1 2024
+    expect(Object.keys(buckets)[0]).toBe("2024-Q1");
+  });
+  it("handles empty array", () => {
+    const buckets = _buildTimeBuckets([], "_date", "month");
+    expect(Object.keys(buckets)).toHaveLength(0);
+  });
+});
+
+describe("splitHalvesMarketing", () => {
+  it("splits marketing data into two halves", () => {
+    const [h1, h2] = _splitHalvesMarketing(MARKETING_ROWS);
+    expect(h1.length).toBeGreaterThan(0);
+    expect(h2.length).toBeGreaterThan(0);
+    expect(h1.length + h2.length).toBe(MARKETING_ROWS.length);
+  });
+  it("returns empty for single month", () => {
+    const oneMonth = MARKETING_ROWS.filter(r => r._month === 0);
+    const [h1, h2] = _splitHalvesMarketing(oneMonth);
+    expect(h1).toHaveLength(0);
+    expect(h2).toHaveLength(0);
+  });
+});
+
+describe("Marketing KPI calculations", () => {
+  it("total impressions", () => {
+    expect(_sumMetric(MARKETING_ROWS, "_impressions")).toBe(296000);
+  });
+  it("total clicks", () => {
+    expect(_sumMetric(MARKETING_ROWS, "_clicks")).toBe(6900);
+  });
+  it("total conversions", () => {
+    expect(_sumMetric(MARKETING_ROWS, "_conversions")).toBe(255);
+  });
+  it("total spend", () => {
+    expect(_sumMetric(MARKETING_ROWS, "_spend")).toBe(15600000);
+  });
+  it("CTR calculation (clicks/impressions * 100)", () => {
+    const totalImp = _sumMetric(MARKETING_ROWS, "_impressions");
+    const totalClk = _sumMetric(MARKETING_ROWS, "_clicks");
+    const ctr = totalImp > 0 ? (totalClk / totalImp * 100) : 0;
+    expect(ctr).toBeCloseTo(2.33, 1);
+  });
+  it("CVR calculation (conversions/clicks * 100)", () => {
+    const totalClk = _sumMetric(MARKETING_ROWS, "_clicks");
+    const totalConv = _sumMetric(MARKETING_ROWS, "_conversions");
+    const cvr = totalClk > 0 ? (totalConv / totalClk * 100) : 0;
+    expect(cvr).toBeCloseTo(3.70, 1);
+  });
+  it("CPA calculation (spend/conversions)", () => {
+    const totalSpend = _sumMetric(MARKETING_ROWS, "_spend");
+    const totalConv = _sumMetric(MARKETING_ROWS, "_conversions");
+    const cpa = totalConv > 0 ? totalSpend / totalConv : 0;
+    expect(cpa).toBeCloseTo(61176, 0);
+  });
+  it("H2 impressions > H1 (growing)", () => {
+    const [h1, h2] = _splitHalvesMarketing(MARKETING_ROWS);
+    const impH1 = _sumMetric(h1, "_impressions");
+    const impH2 = _sumMetric(h2, "_impressions");
+    expect(impH2).toBeGreaterThan(impH1);
+  });
+});
+
+describe("Content KPI calculations", () => {
+  it("total views", () => {
+    expect(_sumMetric(CONTENT_ROWS, "_views")).toBe(97700);
+  });
+  it("total reach", () => {
+    expect(_sumMetric(CONTENT_ROWS, "_reach")).toBe(80000);
+  });
+  it("total engagement", () => {
+    expect(_sumMetric(CONTENT_ROWS, "_engagement")).toBe(4607);
+  });
+  it("engagement rate (engagement/views * 100)", () => {
+    const totalEng = _sumMetric(CONTENT_ROWS, "_engagement");
+    const totalViews = _sumMetric(CONTENT_ROWS, "_views");
+    const er = totalViews > 0 ? (totalEng / totalViews * 100) : 0;
+    expect(er).toBeCloseTo(4.72, 2);
+  });
+  it("top platform by views is TikTok", () => {
+    const groups = _groupByMetric(CONTENT_ROWS, "_platform", "_views");
+    const sorted = _getSortedBreakdowns(groups, "_views");
+    expect(sorted[0]).toBe("TikTok");
+  });
+  it("share-to-like ratio", () => {
+    const totalShares = _sumMetric(CONTENT_ROWS, "_shares");
+    const totalLikes = _sumMetric(CONTENT_ROWS, "_likes");
+    const ratio = totalLikes > 0 ? totalShares / totalLikes : 0;
+    expect(ratio).toBeCloseTo(0.277, 2);
+  });
+});
+
 /* ── export for Jest ─────────────────────────────────────────── */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     _sumKey, _avgKey, _pctChange, _fmtNum, _fmtCurrency,
     _groupBy, _splitHalves, _pearson, _linReg, _detectDiscountScale,
-    SAMPLE_ROWS,
+    _sumMetric, _avgMetric, _groupByMetric, _getSortedBreakdowns, _buildTimeBuckets, _splitHalvesMarketing,
+    SAMPLE_ROWS, MARKETING_ROWS, CONTENT_ROWS,
   };
 }
