@@ -258,11 +258,28 @@ function initDashboardNavigation() {
   toggle.addEventListener("click", () => dashboard.classList.contains("sidebar-open") ? closeDrawer() : openDrawer());
   backdrop.addEventListener("click", closeDrawer);
   links.forEach(link => link.addEventListener("click", () => {
-    setActive(link.dataset.section);
+    const sectionId = link.dataset.section;
+    setActive(sectionId);
+    
+    // Handle domain section clicks - render appropriate dashboard
+    if (sectionId === "section-marketing") {
+      state.analysisSetup = state.analysisSetup || {};
+      state.analysisSetup.domain = "marketing";
+      renderMarketingDashboard();
+    } else if (sectionId === "section-content") {
+      state.analysisSetup = state.analysisSetup || {};
+      state.analysisSetup.domain = "content";
+      renderContentDashboard();
+    } else if (["section-perf", "section-segment", "section-advanced"].includes(sectionId)) {
+      state.analysisSetup = state.analysisSetup || {};
+      state.analysisSetup.domain = "sales";
+      renderAll();
+    }
+    
     const expandable = {
       "section-detail": ["detail-body", "btn-collapse-table"],
       "section-dq": ["dq-body", "btn-collapse-dq"],
-    }[link.dataset.section];
+    }[sectionId];
     if (expandable) {
       const body = document.getElementById(expandable[0]);
       const button = document.getElementById(expandable[1]);
