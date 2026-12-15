@@ -246,6 +246,8 @@
       <nav class="sidebar-nav" aria-label="Dashboard sections">
         <a class="sidebar-link is-active" href="#section-overview" data-section="section-overview" aria-current="location"><span class="nav-icon" aria-hidden="true">&#9633;</span><span>Overview</span></a>
         <a class="sidebar-link" href="#section-insights" data-section="section-insights"><span class="nav-icon" aria-hidden="true">&#10038;</span><span>Executive Insights</span></a>
+        <a class="sidebar-link" href="#section-marketing" data-section="section-marketing"><span class="nav-icon" aria-hidden="true">&#128247;</span><span>Marketing</span></a>
+        <a class="sidebar-link" href="#section-content" data-section="section-content"><span class="nav-icon" aria-hidden="true">&#128396;</span><span>Content</span></a>
         <a class="sidebar-link" href="#section-perf" data-section="section-perf"><span class="nav-icon" aria-hidden="true">&#9698;</span><span>Performance</span></a>
         <a class="sidebar-link" href="#section-segment" data-section="section-segment"><span class="nav-icon" aria-hidden="true">&#9638;</span><span>Segment &amp; Product</span></a>
         <a class="sidebar-link" href="#section-advanced" data-section="section-advanced"><span class="nav-icon" aria-hidden="true">&#9672;</span><span>Advanced Analytics</span></a>
@@ -289,6 +291,54 @@
     <div id="insight-body">
       <div id="smart-alerts" class="smart-alerts" style="display:none;" role="alert" aria-live="assertive"></div>
       <div id="insight-cards" class="insight-row-grid" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- MARKETING DASHBOARD CHARTS -->
+  <section class="dash-section" id="section-marketing" aria-labelledby="lbl-marketing" style="display:none;">
+    <div class="section-header-row">
+      <h2 class="section-title" id="lbl-marketing">&#128247; Marketing Performance</h2>
+      <button class="btn-collapse" id="btn-collapse-marketing" aria-expanded="true" aria-controls="marketing-body">&#9660;</button>
+    </div>
+    <div id="marketing-body">
+      <div class="chart-grid-2col" id="chart-grid-marketing">
+        <div class="chart-card span2" id="wrap-marketing-trend" style="display:none;">
+          <div class="chart-card-header"><span class="chart-title" id="title-marketing-trend">Marketing Trend</span><span class="chart-sub" id="sub-marketing-trend"></span></div>
+          <canvas id="chart-marketing-trend" role="img" aria-label="Marketing trend chart"></canvas>
+        </div>
+        <div class="chart-card" id="wrap-marketing-breakdown" style="display:none;">
+          <div class="chart-card-header"><span class="chart-title">Performance by Channel</span><span class="chart-sub">Contribution share</span></div>
+          <canvas id="chart-marketing-breakdown" role="img" aria-label="Marketing breakdown by channel"></canvas>
+        </div>
+        <div class="chart-card" id="wrap-marketing-funnel" style="display:none;">
+          <div class="chart-card-header"><span class="chart-title">Marketing Funnel</span><span class="chart-sub">Impressions → Clicks → Conversions</span></div>
+          <canvas id="chart-marketing-funnel" role="img" aria-label="Marketing funnel chart"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTENT DASHBOARD CHARTS -->
+  <section class="dash-section" id="section-content" aria-labelledby="lbl-content" style="display:none;">
+    <div class="section-header-row">
+      <h2 class="section-title" id="lbl-content">&#128396; Content Performance</h2>
+      <button class="btn-collapse" id="btn-collapse-content" aria-expanded="true" aria-controls="content-body">&#9660;</button>
+    </div>
+    <div id="content-body">
+      <div class="chart-grid-2col" id="chart-grid-content">
+        <div class="chart-card span2" id="wrap-content-trend" style="display:none;">
+          <div class="chart-card-header"><span class="chart-title" id="title-content-trend">Content Trend</span><span class="chart-sub" id="sub-content-trend"></span></div>
+          <canvas id="chart-content-trend" role="img" aria-label="Content trend chart"></canvas>
+        </div>
+        <div class="chart-card" id="wrap-content-breakdown" style="display:none;">
+          <div class="chart-card-header"><span class="chart-title">Performance by Platform</span><span class="chart-sub">Contribution share</span></div>
+          <canvas id="chart-content-breakdown" role="img" aria-label="Content breakdown by platform"></canvas>
+        </div>
+        <div class="chart-card" id="wrap-content-top" style="display:none;">
+          <div class="chart-card-header"><span class="chart-title">Top 10 Content</span><span class="chart-sub">By primary metric</span></div>
+          <canvas id="chart-content-top" role="img" aria-label="Top content chart"></canvas>
+        </div>
+      </div>
     </div>
   </section>
 

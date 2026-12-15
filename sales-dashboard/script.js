@@ -1109,13 +1109,29 @@ function applyFilters() {
     return true;
   });
 
-  renderAll(true); // user-driven: persist filter state
+  // Domain-aware render
+  const domain = state.analysisSetup?.domain || "sales";
+  if (domain === "marketing") {
+    renderMarketingDashboard();
+  } else if (domain === "content") {
+    renderContentDashboard();
+  } else {
+    renderAll(true); // user-driven: persist filter state
+  }
 }
 
 function resetFilters() {
   document.querySelectorAll(".filter-select").forEach(el => el.value = "all");
   state.filtered = [...state.rawData];
-  renderAll(true); // user-driven: persist filter state
+  // Domain-aware render
+  const domain = state.analysisSetup?.domain || "sales";
+  if (domain === "marketing") {
+    renderMarketingDashboard();
+  } else if (domain === "content") {
+    renderContentDashboard();
+  } else {
+    renderAll(true); // user-driven: persist filter state
+  }
 }
 
 function renderFilterBadges() {
@@ -2821,6 +2837,8 @@ function renderMarketingCharts(metricKey, dateKey, breakdownKey) {
   destroyChart("marketing-breakdown");
   destroyChart("marketing-funnel");
 
+  const metricLabel = state.analysisSetup?.suggestedKpis?.[0] || "Primary Metric";
+
   // Trend chart
   if (dateKey) {
     const canvas = document.getElementById("chart-marketing-trend");
@@ -2983,6 +3001,16 @@ function renderMarketingDashboard() {
     document.getElementById("kpi-row").innerHTML = '<div style="color:var(--text-3);padding:16px;">No data or metric not configured.</div>';
     return;
   }
+
+  // Show/hide sections for Marketing domain
+  document.getElementById("section-marketing")?.style.setProperty("display", "");
+  document.getElementById("section-content")?.style.setProperty("display", "none");
+  document.getElementById("section-perf")?.style.setProperty("display", "none");
+  document.getElementById("section-segment")?.style.setProperty("display", "none");
+  document.getElementById("section-advanced")?.style.setProperty("display", "none");
+  // Update sidebar active state
+  document.querySelectorAll(".sidebar-link").forEach(l => l.classList.remove("is-active"));
+  document.querySelector('.sidebar-link[data-section="section-marketing"]')?.classList.add("is-active");
 
   renderFilterBadges();
   renderMarketingKPIs(metricKey, dateKey, breakdownKey);
@@ -3191,6 +3219,8 @@ function renderContentCharts(metricKey, dateKey, breakdownKey) {
   destroyChart("content-breakdown");
   destroyChart("content-top");
 
+  const metricLabel = state.analysisSetup?.suggestedKpis?.[0] || "Primary Metric";
+
   // Trend chart
   if (dateKey) {
     const canvas = document.getElementById("chart-content-trend");
@@ -3344,6 +3374,16 @@ function renderContentDashboard() {
     return;
   }
 
+  // Show/hide sections for Content domain
+  document.getElementById("section-content")?.style.setProperty("display", "");
+  document.getElementById("section-marketing")?.style.setProperty("display", "none");
+  document.getElementById("section-perf")?.style.setProperty("display", "none");
+  document.getElementById("section-segment")?.style.setProperty("display", "none");
+  document.getElementById("section-advanced")?.style.setProperty("display", "none");
+  // Update sidebar active state
+  document.querySelectorAll(".sidebar-link").forEach(l => l.classList.remove("is-active"));
+  document.querySelector('.sidebar-link[data-section="section-content"]')?.classList.add("is-active");
+
   renderFilterBadges();
   renderContentKPIs(metricKey, dateKey, breakdownKey);
   renderContentInsights(metricKey, dateKey, breakdownKey);
@@ -3365,6 +3405,16 @@ function renderContentDashboard() {
  *   programmatic render from generateDashboard/tryLoadDemoData.
  */
 function renderAll(persistFilters = false) {
+  // Show/hide sections for Sales domain
+  document.getElementById("section-marketing")?.style.setProperty("display", "none");
+  document.getElementById("section-content")?.style.setProperty("display", "none");
+  document.getElementById("section-perf")?.style.setProperty("display", "");
+  document.getElementById("section-segment")?.style.setProperty("display", "");
+  document.getElementById("section-advanced")?.style.setProperty("display", "");
+  // Update sidebar active state
+  document.querySelectorAll(".sidebar-link").forEach(l => l.classList.remove("is-active"));
+  document.querySelector('.sidebar-link[data-section="section-perf"]')?.classList.add("is-active");
+
   renderFilterBadges();
   renderKPIs();
   renderInsights();
